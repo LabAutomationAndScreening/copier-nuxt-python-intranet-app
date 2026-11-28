@@ -6,6 +6,10 @@ from .helpers import GivenBaselineSpec
 # differ only in a parameter's name. Fixed only because no generator reliably produces a name the naming rules accept.
 _RESOURCE = "/sensors"
 
+# An arbitrary plural word, for segments that must not read as a singular resource: resources-plural flags any static
+# segment that does not end in "s".
+_PLURAL_WORD = "widgets"
+
 # The natural-key names the ruleset deliberately leaves off path-no-generic-id's list of generic names.
 _NATURAL_KEY_NAMES = ("code", "slug", "name", "type")
 
@@ -43,9 +47,8 @@ class TestNoActionVerbsInPath(GivenBaselineSpec):
             pytest.param(
                 _ACTION_VERBS, ["no-action-verbs-in-path", "resources-plural"], id="arbitrary-verb-as-whole-segment"
             ),
-            # `widgets` is an arbitrary plural noun; being plural keeps resources-plural quiet.
             pytest.param(
-                tuple(f"{verb}-widgets" for verb in _ACTION_VERBS),
+                tuple(f"{verb}-{_PLURAL_WORD}" for verb in _ACTION_VERBS),
                 ["no-action-verbs-in-path"],
                 id="arbitrary-verb-before-hyphen",
             ),
@@ -69,8 +72,7 @@ class TestNoUrlVersioning(GivenBaselineSpec):
         ("path_template", "expected_rule_ids"),
         [
             pytest.param(f"/v{{version}}{_RESOURCE}", ["no-url-versioning"], id="version-as-whole-segment"),
-            # `widgets` is an arbitrary plural word; ending in "s" keeps resources-plural quiet.
-            pytest.param(f"{_RESOURCE}/v{{version}}widgets", [], id="version-continuing-into-a-word"),
+            pytest.param(f"{_RESOURCE}/v{{version}}{_PLURAL_WORD}", [], id="version-continuing-into-a-word"),
         ],
     )
     def test_When_path_added__Then_it_fires_only_for_a_whole_version_segment(
