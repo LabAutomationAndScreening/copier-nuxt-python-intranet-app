@@ -44,6 +44,12 @@ class TestNoActionVerbsInPath(GivenBaselineSpec):
             pytest.param(
                 _ACTION_VERBS, ["no-action-verbs-in-path", "resources-plural"], id="arbitrary-verb-as-whole-segment"
             ),
+            # `widgets` is an arbitrary plural noun; being plural keeps resources-plural quiet.
+            pytest.param(
+                tuple(f"{verb}-widgets" for verb in _ACTION_VERBS),
+                ["no-action-verbs-in-path"],
+                id="arbitrary-verb-before-hyphen",
+            ),
         ],
     )
     def test_When_path_added__Then_it_fires_only_for_an_action_verb_segment(
