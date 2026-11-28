@@ -5,13 +5,18 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from faker import Faker
 from jinja2 import Environment
 
 from extensions.context import ContextUpdater
 
 _TEMPLATE_CONFIG_DIR = Path(__file__).resolve().parents[3] / "template" / ".config"
 
-ITEM_PATH = "/devices/{device_id}"
+# The baseline's one resource. Its name and its parameter's name are arbitrary: any plural kebab-case resource with a
+# snake_case, resource-qualified id passes the naming rules. Fixed only because no generator reliably produces names
+# that do.
+ITEM_PATH_PARAMETER = "device_id"
+ITEM_PATH = f"/devices/{{{ITEM_PATH_PARAMETER}}}"
 
 type SpecPath = tuple[str | int, ...]  # keys, and indexes into arrays
 
@@ -42,30 +47,46 @@ class Finding:
     path: SpecPath
 
 
-def baseline_spec() -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # cases mutate nested keys (spec["info"]["version"] = ...); with JsonValue each level is a union including str/list/None, so every nested assignment fails type-checking
-    # The ruleset requires each of these fields to be present; their values are arbitrary.
+def _random_semver(faker: Faker) -> str:
+    return f"{faker.random_int(0, 99)}.{faker.random_int(0, 99)}.{faker.random_int(0, 99)}"
+
+
+def baseline_spec(faker: Faker) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # cases mutate nested keys (spec["info"]["version"] = ...); with JsonValue each level is a union including str/list/None, so every nested assignment fails type-checking
+    tag = faker.word()
     return {
-        "openapi": "3.1.0",
-        "info": {"title": "Baseline", "version": "1.0.0", "description": "Baseline API."},
-        "tags": [{"name": "baseline", "description": "Baseline operations."}],
+        "openapi": "3.1.0",  # the version FastAPI emits
+        "info": {"title": faker.sentence(), "version": _random_semver(faker), "description": faker.sentence()},
+        "tags": [{"name": tag, "description": faker.sentence()}],
         "paths": {
             ITEM_PATH: {
                 "get": {
-                    "operationId": "getDevice",
-                    "tags": ["baseline"],
+                    "operationId": faker.word(),
+                    "tags": [tag],
                     "parameters": [
                         {
-                            "name": "device_id",
+                            "name": ITEM_PATH_PARAMETER,
                             "in": "path",
-                            "required": True,
-                            "description": "The device.",
-                            "schema": {"type": "string"},
+                            "required": True,  # OpenAPI requires every path parameter to be
+                            "description": faker.sentence(),
+                            "schema": {"type": "string"},  # string-ids requires identifiers to be strings
                         }
                     ],
                 },
             },
         },
     }
+
+
+def rename_item_path_parameter(spec: dict[str, Any], *, new_name: str) -> str:  # pyrefly: ignore[explicit-any] # matches baseline_spec
+    """Rename the baseline item's path parameter, in its declaration and in the path template.
+
+    Returns the item's new path.
+    """
+    new_path = ITEM_PATH.replace(f"{{{ITEM_PATH_PARAMETER}}}", f"{{{new_name}}}")
+    path_item = spec["paths"].pop(ITEM_PATH)
+    path_item["get"]["parameters"][0]["name"] = new_name
+    spec["paths"][new_path] = path_item
+    return new_path
 
 
 def run_vacuum(*, spec: dict[str, Any], tmp_path: Path) -> list[Finding]:  # pyrefly: ignore[explicit-any] # matches baseline_spec
