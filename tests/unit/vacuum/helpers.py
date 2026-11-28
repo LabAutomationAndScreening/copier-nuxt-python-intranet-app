@@ -71,6 +71,26 @@ def _baseline_spec(faker: Faker) -> dict[str, Any]:  # pyrefly: ignore[explicit-
                             "schema": {"type": "string"},  # string-ids requires identifiers to be strings
                         }
                     ],
+                    "responses": {
+                        "200": {
+                            "description": faker.sentence(),
+                            "content": {
+                                "application/json": {
+                                    "schema": {"type": "object"},
+                                    "example": {faker.word(): faker.word()},
+                                }
+                            },
+                        },
+                        "404": {
+                            "description": faker.sentence(),
+                            "content": {
+                                "application/problem+json": {
+                                    "schema": {"type": "object"},
+                                    "example": {faker.word(): faker.word()},
+                                }
+                            },
+                        },
+                    },
                 },
             },
         },
