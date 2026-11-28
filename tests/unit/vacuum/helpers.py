@@ -5,15 +5,26 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from jinja2 import Environment
+
+from extensions.context import ContextUpdater
+
 _TEMPLATE_CONFIG_DIR = Path(__file__).resolve().parents[3] / "template" / ".config"
+
+
+def _pinned_vacuum_version() -> str:
+    # The same version the rendered project's vacuum-openapi pre-commit hook installs.
+    version = ContextUpdater(Environment(autoescape=True)).hook({})["vacuum_openapi_version"]
+    assert isinstance(version, str)
+    return version
 
 
 @cache
 def _vacuum_binary() -> str:
     # `npx` checks the registry on every call (seconds each); resolving the installed binary once per session and
     # calling it directly makes each lint take a fraction of a second.
-    completed = subprocess.run(
-        ["npx", "-y", "-p", "@quobix/vacuum@0.42.3", "which", "vacuum"],  # noqa: S607 # npx is resolved from PATH like every other Node tool in this devcontainer
+    completed = subprocess.run(  # noqa: S603 # fixed npx command; only the version varies, and it comes from this repository's own extensions/context.py
+        ["npx", "-y", "-p", f"@quobix/vacuum@{_pinned_vacuum_version()}", "which", "vacuum"],  # noqa: S607 # npx is resolved from PATH like every other Node tool in this devcontainer
         capture_output=True,
         text=True,
         check=True,
@@ -29,6 +40,7 @@ class Finding:
 
 
 def baseline_spec() -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # cases mutate nested keys (spec["info"]["version"] = ...); with JsonValue each level is a union including str/list/None, so every nested assignment fails type-checking
+    # The ruleset requires each of these fields to be present; their values are arbitrary.
     return {
         "openapi": "3.1.0",
         "info": {"title": "Baseline", "version": "1.0.0", "description": "Baseline API."},
