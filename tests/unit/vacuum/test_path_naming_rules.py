@@ -65,11 +65,21 @@ class TestNoActionVerbsInPath(GivenBaselineSpec):
 
 
 class TestNoUrlVersioning(GivenBaselineSpec):
-    def test_When_path_has_a_version_segment__Then_it_fires_at_the_path(self) -> None:
+    @pytest.mark.parametrize(
+        ("path_template", "expected_rule_ids"),
+        [
+            pytest.param(f"/v{{version}}{_RESOURCE}", ["no-url-versioning"], id="version-as-whole-segment"),
+            # `widgets` is an arbitrary plural word; ending in "s" keeps resources-plural quiet.
+            pytest.param(f"{_RESOURCE}/v{{version}}widgets", [], id="version-continuing-into-a-word"),
+        ],
+    )
+    def test_When_path_added__Then_it_fires_only_for_a_whole_version_segment(
+        self, path_template: str, expected_rule_ids: list[str]
+    ) -> None:
         # Any version number matches; 1-3 because resources-plural allowlists only v1-v3 and would also fire on others.
-        path = f"/v{self.faker.random_int(1, 3)}{_RESOURCE}"
+        path = path_template.format(version=self.faker.random_int(1, 3))
         self.add_operationless_path(path)
 
         findings = self.run_vacuum()
 
-        assert findings == [("no-url-versioning", ("paths", path))]
+        assert findings == [(rule_id, ("paths", path)) for rule_id in expected_rule_ids]
