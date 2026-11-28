@@ -62,3 +62,14 @@ class TestNoActionVerbsInPath(GivenBaselineSpec):
         findings = self.run_vacuum()
 
         assert findings == [(rule_id, ("paths", path)) for rule_id in expected_rule_ids]
+
+
+class TestNoUrlVersioning(GivenBaselineSpec):
+    def test_When_path_has_a_version_segment__Then_it_fires_at_the_path(self) -> None:
+        # Any version number matches; 1-3 because resources-plural allowlists only v1-v3 and would also fire on others.
+        path = f"/v{self.faker.random_int(1, 3)}{_RESOURCE}"
+        self.add_operationless_path(path)
+
+        findings = self.run_vacuum()
+
+        assert findings == [("no-url-versioning", ("paths", path))]
