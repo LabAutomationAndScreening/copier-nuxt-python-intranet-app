@@ -13,3 +13,9 @@ def test_Given_baseline_spec__When_info_version_is_not_semver__Then_only_info_ve
     findings = run_vacuum(spec=spec, tmp_path=tmp_path)
 
     assert [(finding.rule_id, finding.path) for finding in findings] == [("info-version-semver", ("info", "version"))]
+
+
+def test_When_baseline_spec_is_linted_unchanged__Then_no_rule_fires(tmp_path: Path) -> None:
+    findings = run_vacuum(spec=baseline_spec(), tmp_path=tmp_path)
+
+    assert findings == []
