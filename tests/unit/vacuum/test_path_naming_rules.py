@@ -12,6 +12,7 @@ from .helpers import run_vacuum
     [
         pytest.param("/devices/{id}", ["path-no-generic-id"], id="bare-generic-id"),
         pytest.param("/countries/{code}", [], id="natural-key-is-not-generic"),
+        pytest.param("/devices/{device_id}", [], id="resource-qualified-id"),
     ],
 )
 def test_Given_baseline_spec__When_path_added__Then_path_no_generic_id_fires_only_for_a_generic_parameter_name(
