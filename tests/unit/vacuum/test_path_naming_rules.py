@@ -49,6 +49,8 @@ class TestNoActionVerbsInPath(GivenBaselineSpec):
                 ["no-action-verbs-in-path"],
                 id="arbitrary-verb-before-hyphen",
             ),
+            # The trailing "s" continues the word past the verb (as in /listings), and also keeps resources-plural quiet.
+            pytest.param(tuple(f"{verb}s" for verb in _ACTION_VERBS), [], id="arbitrary-verb-starting-a-longer-word"),
         ],
     )
     def test_When_path_added__Then_it_fires_only_for_an_action_verb_segment(
