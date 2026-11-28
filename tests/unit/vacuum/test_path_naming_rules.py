@@ -85,3 +85,13 @@ class TestNoUrlVersioning(GivenBaselineSpec):
         findings = self.run_vacuum()
 
         assert findings == [(rule_id, ("paths", path)) for rule_id in expected_rule_ids]
+
+
+class TestNoEmptyPathSegments(GivenBaselineSpec):
+    def test_When_path_has_an_empty_segment__Then_it_fires_at_the_path(self) -> None:
+        path = f"{_RESOURCE}//{_PLURAL_WORD}"
+        self.add_operationless_path(path)
+
+        findings = self.run_vacuum()
+
+        assert findings == [("no-empty-path-segments", ("paths", path))]
