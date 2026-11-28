@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from .helpers import baseline_spec
+from .helpers import rule_locations
 from .helpers import run_vacuum
 
 
@@ -12,6 +13,4 @@ def test_Given_baseline_spec__When_path_has_bare_id_parameter__Then_only_path_no
 
     findings = run_vacuum(spec=spec, tmp_path=tmp_path)
 
-    assert [(finding.rule_id, finding.path) for finding in findings] == [
-        ("path-no-generic-id", ("paths", "/devices/{id}"))
-    ]
+    assert rule_locations(findings) == [("path-no-generic-id", ("paths", "/devices/{id}"))]

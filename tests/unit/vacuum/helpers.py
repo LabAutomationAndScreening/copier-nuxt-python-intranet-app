@@ -36,7 +36,6 @@ def _vacuum_binary() -> str:
 class Finding:
     rule_id: str
     path: tuple[str, ...]
-    message: str
 
 
 def baseline_spec() -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # cases mutate nested keys (spec["info"]["version"] = ...); with JsonValue each level is a union including str/list/None, so every nested assignment fails type-checking
@@ -70,7 +69,8 @@ def run_vacuum(*, spec: dict[str, Any], tmp_path: Path) -> list[Finding]:  # pyr
         text=True,
         check=False,
     )
-    return [
-        Finding(rule_id=result["code"], path=tuple(result["path"]), message=result["message"])
-        for result in json.loads(completed.stdout)
-    ]
+    return [Finding(rule_id=result["code"], path=tuple(result["path"])) for result in json.loads(completed.stdout)]
+
+
+def rule_locations(findings: list[Finding]) -> list[tuple[str, tuple[str, ...]]]:
+    return [(finding.rule_id, finding.path) for finding in findings]
