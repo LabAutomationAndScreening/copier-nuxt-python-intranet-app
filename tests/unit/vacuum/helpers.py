@@ -51,6 +51,14 @@ def _random_semver(faker: Faker) -> str:
     return f"{faker.random_int(0, 99)}.{faker.random_int(0, 99)}.{faker.random_int(0, 99)}"
 
 
+def random_camel_case_name(faker: Faker) -> str:
+    return f"{faker.word()}{faker.word().capitalize()}"
+
+
+def random_snake_case_name(faker: Faker) -> str:
+    return f"{faker.word()}_{faker.word()}"
+
+
 def baseline_spec(faker: Faker) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # cases mutate nested keys (spec["info"]["version"] = ...); with JsonValue each level is a union including str/list/None, so every nested assignment fails type-checking
     tag = faker.word()
     return {
@@ -75,6 +83,12 @@ def baseline_spec(faker: Faker) -> dict[str, Any]:  # pyrefly: ignore[explicit-a
             },
         },
     }
+
+
+def query_parameter(faker: Faker, *, name: str) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # matches baseline_spec
+    # Only the name varies between cases; the description and the string type are arbitrary, present so that no other
+    # rule fires.
+    return {"name": name, "in": "query", "description": faker.sentence(), "schema": {"type": "string"}}
 
 
 def rename_item_path_parameter(spec: dict[str, Any], *, new_name: str) -> str:  # pyrefly: ignore[explicit-any] # matches baseline_spec
