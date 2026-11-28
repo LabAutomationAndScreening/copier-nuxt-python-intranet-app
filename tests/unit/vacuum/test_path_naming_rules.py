@@ -10,9 +10,9 @@ from .helpers import run_vacuum
 @pytest.mark.parametrize(
     ("path", "expected_rule_ids"),
     [
-        pytest.param("/devices/{id}", ["path-no-generic-id"], id="bare-generic-id"),
+        pytest.param("/sensors/{id}", ["path-no-generic-id"], id="bare-generic-id"),
         pytest.param("/countries/{code}", [], id="natural-key-is-not-generic"),
-        pytest.param("/devices/{device_id}", [], id="resource-qualified-id"),
+        pytest.param("/sensors/{sensor_id}", [], id="resource-qualified-id"),
     ],
 )
 def test_Given_baseline_spec__When_path_added__Then_path_no_generic_id_fires_only_for_a_generic_parameter_name(
