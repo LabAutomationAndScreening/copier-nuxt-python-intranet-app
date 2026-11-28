@@ -1,10 +1,11 @@
 import json
 import subprocess
-from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 from typing import Any
+from typing import NamedTuple
 
+import pytest
 from faker import Faker
 from jinja2 import Environment
 
@@ -41,8 +42,7 @@ def _vacuum_binary() -> str:
     return completed.stdout.strip()
 
 
-@dataclass(frozen=True)
-class Finding:
+class Finding(NamedTuple):
     rule_id: str
     path: SpecPath
 
@@ -51,15 +51,7 @@ def _random_semver(faker: Faker) -> str:
     return f"{faker.random_int(0, 99)}.{faker.random_int(0, 99)}.{faker.random_int(0, 99)}"
 
 
-def random_camel_case_name(faker: Faker) -> str:
-    return f"{faker.word()}{faker.word().capitalize()}"
-
-
-def random_snake_case_name(faker: Faker) -> str:
-    return f"{faker.word()}_{faker.word()}"
-
-
-def baseline_spec(faker: Faker) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # cases mutate nested keys (spec["info"]["version"] = ...); with JsonValue each level is a union including str/list/None, so every nested assignment fails type-checking
+def _baseline_spec(faker: Faker) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # cases mutate nested keys (spec["info"]["version"] = ...); with JsonValue each level is a union including str/list/None, so every nested assignment fails type-checking
     tag = faker.word()
     return {
         "openapi": "3.1.0",  # the version FastAPI emits
@@ -85,25 +77,7 @@ def baseline_spec(faker: Faker) -> dict[str, Any]:  # pyrefly: ignore[explicit-a
     }
 
 
-def query_parameter(faker: Faker, *, name: str) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # matches baseline_spec
-    # Only the name varies between cases; the description and the string type are arbitrary, present so that no other
-    # rule fires.
-    return {"name": name, "in": "query", "description": faker.sentence(), "schema": {"type": "string"}}
-
-
-def rename_item_path_parameter(spec: dict[str, Any], *, new_name: str) -> str:  # pyrefly: ignore[explicit-any] # matches baseline_spec
-    """Rename the baseline item's path parameter, in its declaration and in the path template.
-
-    Returns the item's new path.
-    """
-    new_path = ITEM_PATH.replace(f"{{{ITEM_PATH_PARAMETER}}}", f"{{{new_name}}}")
-    path_item = spec["paths"].pop(ITEM_PATH)
-    path_item["get"]["parameters"][0]["name"] = new_name
-    spec["paths"][new_path] = path_item
-    return new_path
-
-
-def run_vacuum(*, spec: dict[str, Any], tmp_path: Path) -> list[Finding]:  # pyrefly: ignore[explicit-any] # matches baseline_spec
+def _run_vacuum(*, spec: dict[str, Any], tmp_path: Path) -> list[Finding]:  # pyrefly: ignore[explicit-any] # matches _baseline_spec
     spec_path = tmp_path / "openapi.json"
     # vacuum locates each finding from its line and column, so a single-line document attributes every finding to
     # whichever node it maps line 1 to.
@@ -129,5 +103,40 @@ def run_vacuum(*, spec: dict[str, Any], tmp_path: Path) -> list[Finding]:  # pyr
     return [Finding(rule_id=result["code"], path=tuple(result["path"])) for result in json.loads(completed.stdout)]
 
 
-def rule_locations(findings: list[Finding]) -> list[tuple[str, SpecPath]]:
-    return [(finding.rule_id, finding.path) for finding in findings]
+class GivenBaselineSpec:
+    """Base for test classes whose cases start from a fresh _baseline_spec() in `self.spec` and lint it.
+
+    A subclass is named for what it tests (e.g. `TestPathParamSnakeCase`); inheriting from this class states the Given.
+    pytest collects only `Test`-prefixed classes, so this base never runs on its own.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _setup(self, tmp_path: Path, faker: Faker) -> None:
+        self.tmp_path = tmp_path
+        self.faker = faker
+        self.spec = _baseline_spec(faker)
+
+    def run_vacuum(self) -> list[Finding]:
+        return _run_vacuum(spec=self.spec, tmp_path=self.tmp_path)
+
+    def random_camel_case_name(self) -> str:
+        return f"{self.faker.word()}{self.faker.word().capitalize()}"
+
+    def random_snake_case_name(self) -> str:
+        return f"{self.faker.word()}_{self.faker.word()}"
+
+    def query_parameter(self, *, name: str) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # matches _baseline_spec
+        # Only the name varies between cases; the description and the string type are arbitrary, present so that no
+        # other rule fires.
+        return {"name": name, "in": "query", "description": self.faker.sentence(), "schema": {"type": "string"}}
+
+    def rename_item_path_parameter(self, *, new_name: str) -> str:
+        """Rename the baseline item's path parameter, in its declaration and in the path template.
+
+        Returns the item's new path.
+        """
+        new_path = ITEM_PATH.replace(f"{{{ITEM_PATH_PARAMETER}}}", f"{{{new_name}}}")
+        path_item = self.spec["paths"].pop(ITEM_PATH)
+        path_item["get"]["parameters"][0]["name"] = new_name
+        self.spec["paths"][new_path] = path_item
+        return new_path
