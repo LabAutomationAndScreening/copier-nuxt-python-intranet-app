@@ -116,6 +116,11 @@ class GivenBaselineSpec:
         self.faker = faker
         self.spec = _baseline_spec(faker)
 
+    def add_operationless_path(self, path: str) -> None:
+        # With no operations, the only things a rule can read are the path string and its parameters' names, so
+        # rules about those fire without operation-level rules (operationId, tags, responses) firing alongside them.
+        self.spec["paths"][path] = {}
+
     def run_vacuum(self) -> list[Finding]:
         return _run_vacuum(spec=self.spec, tmp_path=self.tmp_path)
 

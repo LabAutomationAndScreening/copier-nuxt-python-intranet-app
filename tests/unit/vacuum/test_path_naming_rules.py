@@ -9,6 +9,9 @@ _RESOURCE = "/sensors"
 # The natural-key names the ruleset deliberately leaves off path-no-generic-id's list of generic names.
 _NATURAL_KEY_NAMES = ("code", "slug", "name", "type")
 
+# The non-HTTP action verbs no-action-verbs-in-path forbids as path segments.
+_ACTION_VERBS = ("list", "create", "add", "update", "edit", "remove", "fetch", "retrieve", "make")
+
 
 class TestPathNoGenericId(GivenBaselineSpec):
     @pytest.mark.parametrize(
@@ -25,15 +28,11 @@ class TestPathNoGenericId(GivenBaselineSpec):
         self, candidate_parameter_names: tuple[str, ...], expected_rule_ids: list[str]
     ) -> None:
         path = f"{_RESOURCE}/{{{self.faker.random_element(candidate_parameter_names)}}}"
-        self.spec["paths"][path] = {}  # an operation-less path item: these rules read only the path string
+        self.add_operationless_path(path)
 
         findings = self.run_vacuum()
 
         assert findings == [(rule_id, ("paths", path)) for rule_id in expected_rule_ids]
-
-
-# The non-HTTP action verbs no-action-verbs-in-path forbids as path segments.
-_ACTION_VERBS = ("list", "create", "add", "update", "edit", "remove", "fetch", "retrieve", "make")
 
 
 class TestNoActionVerbsInPath(GivenBaselineSpec):
@@ -56,7 +55,7 @@ class TestNoActionVerbsInPath(GivenBaselineSpec):
         self, candidate_last_segments: tuple[str, ...], expected_rule_ids: list[str]
     ) -> None:
         path = f"{_RESOURCE}/{self.faker.random_element(candidate_last_segments)}"
-        self.spec["paths"][path] = {}  # an operation-less path item: these rules read only the path string
+        self.add_operationless_path(path)
 
         findings = self.run_vacuum()
 
