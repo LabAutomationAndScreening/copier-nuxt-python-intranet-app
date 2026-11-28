@@ -1,0 +1,15 @@
+from pathlib import Path
+
+from .helpers import baseline_spec
+from .helpers import run_vacuum
+
+
+def test_Given_baseline_spec__When_info_version_is_not_semver__Then_only_info_version_semver_fires_at_info_version(
+    tmp_path: Path,
+) -> None:
+    spec = baseline_spec()
+    spec["info"]["version"] = "abc"
+
+    findings = run_vacuum(spec=spec, tmp_path=tmp_path)
+
+    assert [(finding.rule_id, finding.path) for finding in findings] == [("info-version-semver", ("info", "version"))]
