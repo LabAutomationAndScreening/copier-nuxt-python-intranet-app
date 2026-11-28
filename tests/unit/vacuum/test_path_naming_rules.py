@@ -30,3 +30,28 @@ class TestPathNoGenericId(GivenBaselineSpec):
         findings = self.run_vacuum()
 
         assert findings == [(rule_id, ("paths", path)) for rule_id in expected_rule_ids]
+
+
+# The non-HTTP action verbs no-action-verbs-in-path forbids as path segments.
+_ACTION_VERBS = ("list", "create", "add", "update", "edit", "remove", "fetch", "retrieve", "make")
+
+
+class TestNoActionVerbsInPath(GivenBaselineSpec):
+    @pytest.mark.parametrize(
+        ("candidate_last_segments", "expected_rule_ids"),
+        [
+            # No verb ends in "s", so resources-plural also reads a verb segment as a singular resource.
+            pytest.param(
+                _ACTION_VERBS, ["no-action-verbs-in-path", "resources-plural"], id="arbitrary-verb-as-whole-segment"
+            ),
+        ],
+    )
+    def test_When_path_added__Then_it_fires_only_for_an_action_verb_segment(
+        self, candidate_last_segments: tuple[str, ...], expected_rule_ids: list[str]
+    ) -> None:
+        path = f"{_RESOURCE}/{self.faker.random_element(candidate_last_segments)}"
+        self.spec["paths"][path] = {}  # an operation-less path item: these rules read only the path string
+
+        findings = self.run_vacuum()
+
+        assert findings == [(rule_id, ("paths", path)) for rule_id in expected_rule_ids]
