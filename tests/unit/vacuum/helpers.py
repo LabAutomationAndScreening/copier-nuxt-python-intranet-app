@@ -51,6 +51,15 @@ def _random_semver(faker: Faker) -> str:
     return f"{faker.random_int(0, 99)}.{faker.random_int(0, 99)}.{faker.random_int(0, 99)}"
 
 
+def _response(faker: Faker, *, media_type: str) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # matches _baseline_spec
+    # An object schema because response-body-is-object requires one, and an example because response-body-example
+    # requires one; the example's contents are arbitrary.
+    return {
+        "description": faker.sentence(),
+        "content": {media_type: {"schema": {"type": "object"}, "example": {faker.word(): faker.word()}}},
+    }
+
+
 def _baseline_spec(faker: Faker) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # cases mutate nested keys (spec["info"]["version"] = ...); with JsonValue each level is a union including str/list/None, so every nested assignment fails type-checking
     tag = faker.word()
     return {
@@ -72,24 +81,10 @@ def _baseline_spec(faker: Faker) -> dict[str, Any]:  # pyrefly: ignore[explicit-
                         }
                     ],
                     "responses": {
-                        "200": {
-                            "description": faker.sentence(),
-                            "content": {
-                                "application/json": {
-                                    "schema": {"type": "object"},
-                                    "example": {faker.word(): faker.word()},
-                                }
-                            },
-                        },
-                        "404": {
-                            "description": faker.sentence(),
-                            "content": {
-                                "application/problem+json": {
-                                    "schema": {"type": "object"},
-                                    "example": {faker.word(): faker.word()},
-                                }
-                            },
-                        },
+                        "200": _response(faker, media_type="application/json"),
+                        # path-parameter-operations-document-404 requires a 404 on a path with a parameter, and the
+                        # error-response rules require it to be problem+json.
+                        "404": _response(faker, media_type="application/problem+json"),
                     },
                 },
             },
@@ -140,6 +135,12 @@ class GivenBaselineSpec:
         # With no operations, the only things a rule can read are the path string and its parameters' names, so
         # rules about those fire without operation-level rules (operationId, tags, responses) firing alongside them.
         self.spec["paths"][path] = {}
+
+    @property
+    def item_get_operation(self) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # matches _baseline_spec
+        operation = self.spec["paths"][ITEM_PATH]["get"]
+        assert isinstance(operation, dict)
+        return operation
 
     def run_vacuum(self) -> list[Finding]:
         return _run_vacuum(spec=self.spec, tmp_path=self.tmp_path)

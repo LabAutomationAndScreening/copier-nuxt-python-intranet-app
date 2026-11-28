@@ -13,7 +13,7 @@ class TestPathParamSnakeCase(GivenBaselineSpec):
 
 class TestQueryParamCamelCase(GivenBaselineSpec):
     def test_When_query_parameter_is_snake_case__Then_it_fires_at_the_parameter(self) -> None:
-        parameters = self.spec["paths"][ITEM_PATH]["get"]["parameters"]
+        parameters = self.item_get_operation["parameters"]
         parameters.append(self.query_parameter(name=self.random_snake_case_name()))
 
         findings = self.run_vacuum()
