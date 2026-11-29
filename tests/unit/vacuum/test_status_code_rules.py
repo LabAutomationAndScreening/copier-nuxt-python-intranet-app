@@ -112,3 +112,10 @@ class TestPathParameterOperationsDocument404(GivenBaselineSpec):
         assert findings == [
             ("path-parameter-operations-document-404", ("paths", ITEM_PATH, method, "responses", "404"))
         ]
+
+    def test_When_operation_on_a_path_without_a_parameter_has_no_404__Then_no_rule_fires(self) -> None:
+        self.collection_post_operation["responses"] = {"200": self.json_response()}
+
+        findings = self.run_vacuum()
+
+        assert findings == []
