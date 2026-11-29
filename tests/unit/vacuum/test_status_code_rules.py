@@ -81,3 +81,12 @@ class TestLocationHeaderOn201(GivenBaselineSpec):
         assert findings == [
             ("location-header-on-201", ("paths", COLLECTION_PATH, "post", "responses", "201", "headers", "Location"))
         ]
+
+    def test_When_post_documents_201_with_location__Then_no_rule_fires(self) -> None:
+        response = self.json_response()
+        response["headers"] = {"Location": {"description": self.faker.sentence(), "schema": {"type": "string"}}}
+        self.collection_post_operation["responses"] = {"201": response}
+
+        findings = self.run_vacuum()
+
+        assert findings == []
