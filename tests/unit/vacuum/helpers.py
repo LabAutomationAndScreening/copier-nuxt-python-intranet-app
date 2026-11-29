@@ -18,6 +18,7 @@ _TEMPLATE_CONFIG_DIR = Path(__file__).resolve().parents[3] / "template" / ".conf
 # that do.
 ITEM_PATH_PARAMETER = "device_id"
 ITEM_PATH = f"/devices/{{{ITEM_PATH_PARAMETER}}}"
+COLLECTION_PATH = "/devices"
 
 type SpecPath = tuple[str | int, ...]  # keys, and indexes into arrays
 
@@ -88,6 +89,20 @@ def _baseline_spec(faker: Faker) -> dict[str, Any]:  # pyrefly: ignore[explicit-
                     },
                 },
             },
+            COLLECTION_PATH: {
+                "post": {
+                    "operationId": faker.word(),
+                    "tags": [tag],
+                    # request-body-description and request-body-example require a description and an example; their
+                    # contents are arbitrary.
+                    "requestBody": {
+                        "description": faker.sentence(),
+                        "content": {
+                            "application/json": {"schema": {"type": "object"}, "example": {faker.word(): faker.word()}}
+                        },
+                    },
+                },
+            },
         },
     }
 
@@ -139,6 +154,12 @@ class GivenBaselineSpec:
     @property
     def item_get_operation(self) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # matches _baseline_spec
         operation = self.spec["paths"][ITEM_PATH]["get"]
+        assert isinstance(operation, dict)
+        return operation
+
+    @property
+    def collection_post_operation(self) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # matches _baseline_spec
+        operation = self.spec["paths"][COLLECTION_PATH]["post"]
         assert isinstance(operation, dict)
         return operation
 
