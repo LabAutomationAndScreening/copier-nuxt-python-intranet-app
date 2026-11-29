@@ -55,6 +55,7 @@ class TestErrorResponsesDocumentProblemJson(GivenBaselineSpec):
         "candidate_response_keys",
         [
             pytest.param(_UNFLAGGED_4XX_CODES, id="arbitrary-4xx"),
+            pytest.param(("4XX", "5XX"), id="arbitrary-error-range"),
             pytest.param(("default",), id="default-catch-all"),
         ],
     )
