@@ -1,6 +1,7 @@
 import pytest
 
 from .helpers import COLLECTION_PATH
+from .helpers import ITEM_PATH
 from .helpers import GivenBaselineSpec
 
 # The codes no-discouraged-status-codes forbids.
@@ -90,3 +91,12 @@ class TestLocationHeaderOn201(GivenBaselineSpec):
         findings = self.run_vacuum()
 
         assert findings == []
+
+
+class TestPathParameterOperationsDocument404(GivenBaselineSpec):
+    def test_When_operation_on_a_parameterized_path_drops_its_404__Then_it_fires_at_the_missing_response(self) -> None:
+        del self.item_get_operation["responses"]["404"]
+
+        findings = self.run_vacuum()
+
+        assert findings == [("path-parameter-operations-document-404", ("paths", ITEM_PATH, "get", "responses", "404"))]
