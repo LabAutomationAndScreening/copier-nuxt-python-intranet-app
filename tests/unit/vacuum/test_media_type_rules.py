@@ -8,6 +8,14 @@ from .helpers import GivenBaselineSpec
 # official-status-codes and no-discouraged-status-codes stay quiet on any of them.
 _UNFLAGGED_4XX_CODES = tuple(str(code) for code in range(400, 408))
 
+# One case per kind of response key the error-response rules treat as an error: a numeric code, an OpenAPI range, and
+# the catch-all.
+_ERROR_RESPONSE_KEY_CANDIDATES = [
+    pytest.param(_UNFLAGGED_4XX_CODES, id="arbitrary-4xx"),
+    pytest.param(("4XX", "5XX"), id="arbitrary-error-range"),
+    pytest.param(("default",), id="default-catch-all"),
+]
+
 
 class TestResponseMediaTypeJson(GivenBaselineSpec):
     def test_When_success_response_is_not_json__Then_it_fires_at_the_media_type(self) -> None:
@@ -36,14 +44,7 @@ class TestRequestMediaTypeJson(GivenBaselineSpec):
 
 
 class TestErrorResponseMediaTypesProblemJson(GivenBaselineSpec):
-    @pytest.mark.parametrize(
-        "candidate_response_keys",
-        [
-            pytest.param(_UNFLAGGED_4XX_CODES, id="arbitrary-4xx"),
-            pytest.param(("4XX", "5XX"), id="arbitrary-error-range"),
-            pytest.param(("default",), id="default-catch-all"),
-        ],
-    )
+    @pytest.mark.parametrize("candidate_response_keys", _ERROR_RESPONSE_KEY_CANDIDATES)
     def test_When_error_response_also_documents_plain_json__Then_it_fires_at_the_plain_json_media_type(
         self, candidate_response_keys: tuple[str, ...]
     ) -> None:
@@ -63,14 +64,7 @@ class TestErrorResponseMediaTypesProblemJson(GivenBaselineSpec):
 
 
 class TestErrorResponsesDocumentProblemJson(GivenBaselineSpec):
-    @pytest.mark.parametrize(
-        "candidate_response_keys",
-        [
-            pytest.param(_UNFLAGGED_4XX_CODES, id="arbitrary-4xx"),
-            pytest.param(("4XX", "5XX"), id="arbitrary-error-range"),
-            pytest.param(("default",), id="default-catch-all"),
-        ],
-    )
+    @pytest.mark.parametrize("candidate_response_keys", _ERROR_RESPONSE_KEY_CANDIDATES)
     def test_When_error_response_has_no_content__Then_it_fires_at_the_response(
         self, candidate_response_keys: tuple[str, ...]
     ) -> None:
