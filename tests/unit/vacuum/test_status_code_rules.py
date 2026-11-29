@@ -1,5 +1,6 @@
 import pytest
 
+from .helpers import COLLECTION_PATH
 from .helpers import GivenBaselineSpec
 
 # The codes no-discouraged-status-codes forbids.
@@ -57,6 +58,7 @@ class TestNoRedirectResponses(GivenBaselineSpec):
         ("candidate_codes", "expected_rule_ids"),
         [
             pytest.param(_REDIRECT_CODES, ["no-redirect-responses"], id="arbitrary-redirect"),
+            pytest.param(("3XX",), ["no-redirect-responses"], id="redirect-range"),
             pytest.param(("304",), [], id="not-modified"),
         ],
     )
@@ -68,3 +70,14 @@ class TestNoRedirectResponses(GivenBaselineSpec):
         findings = self.run_vacuum()
 
         assert findings == [(rule_id, response_path) for rule_id in expected_rule_ids]
+
+
+class TestLocationHeaderOn201(GivenBaselineSpec):
+    def test_When_post_documents_201_without_location__Then_it_fires_at_the_missing_header(self) -> None:
+        self.collection_post_operation["responses"] = {"201": self.json_response()}
+
+        findings = self.run_vacuum()
+
+        assert findings == [
+            ("location-header-on-201", ("paths", COLLECTION_PATH, "post", "responses", "201", "headers", "Location"))
+        ]

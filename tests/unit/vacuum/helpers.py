@@ -163,6 +163,9 @@ class GivenBaselineSpec:
         assert isinstance(operation, dict)
         return operation
 
+    def json_response(self) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # matches _baseline_spec
+        return _body(self.faker, media_type="application/json")
+
     def problem_json_response(self) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # matches _baseline_spec
         return _body(self.faker, media_type="application/problem+json")
 
