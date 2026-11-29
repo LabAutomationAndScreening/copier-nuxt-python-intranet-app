@@ -36,16 +36,27 @@ class TestRequestMediaTypeJson(GivenBaselineSpec):
 
 
 class TestErrorResponseMediaTypesProblemJson(GivenBaselineSpec):
-    def test_When_error_response_also_documents_plain_json__Then_it_fires_at_the_plain_json_media_type(self) -> None:
-        content = self.item_get_operation["responses"]["404"]["content"]
-        content["application/json"] = content["application/problem+json"]
+    @pytest.mark.parametrize(
+        "candidate_response_keys",
+        [
+            pytest.param(_UNFLAGGED_4XX_CODES, id="arbitrary-4xx"),
+            pytest.param(("default",), id="default-catch-all"),
+        ],
+    )
+    def test_When_error_response_also_documents_plain_json__Then_it_fires_at_the_plain_json_media_type(
+        self, candidate_response_keys: tuple[str, ...]
+    ) -> None:
+        response_key = self.faker.random_element(candidate_response_keys)
+        response = self.problem_json_response()
+        response["content"]["application/json"] = response["content"]["application/problem+json"]
+        self.item_get_operation["responses"][response_key] = response
 
         findings = self.run_vacuum()
 
         assert findings == [
             (
                 "error-response-media-types-problem-json",
-                ("paths", ITEM_PATH, "get", "responses", "404", "content", "application/json"),
+                ("paths", ITEM_PATH, "get", "responses", response_key, "content", "application/json"),
             )
         ]
 

@@ -162,6 +162,9 @@ class GivenBaselineSpec:
         assert isinstance(operation, dict)
         return operation
 
+    def problem_json_response(self) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # matches _baseline_spec
+        return _body(self.faker, media_type="application/problem+json")
+
     def run_vacuum(self) -> list[Finding]:
         return _run_vacuum(spec=self.spec, tmp_path=self.tmp_path)
 
