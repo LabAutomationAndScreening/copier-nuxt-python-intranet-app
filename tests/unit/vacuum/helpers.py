@@ -16,9 +16,9 @@ _TEMPLATE_CONFIG_DIR = Path(__file__).resolve().parents[3] / "template" / ".conf
 # The baseline's one resource. Its name and its parameter's name are arbitrary: any plural kebab-case resource with a
 # snake_case, resource-qualified id passes the naming rules. Fixed only because no generator reliably produces names
 # that do.
-ITEM_PATH_PARAMETER = "device_id"
-ITEM_PATH = f"/devices/{{{ITEM_PATH_PARAMETER}}}"
 COLLECTION_PATH = "/devices"
+ITEM_PATH_PARAMETER = "device_id"
+ITEM_PATH = f"{COLLECTION_PATH}/{{{ITEM_PATH_PARAMETER}}}"
 
 type SpecPath = tuple[str | int, ...]  # keys, and indexes into arrays
 
@@ -52,9 +52,13 @@ def _random_semver(faker: Faker) -> str:
     return f"{faker.random_int(0, 99)}.{faker.random_int(0, 99)}.{faker.random_int(0, 99)}"
 
 
-def _response(faker: Faker, *, media_type: str) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # matches _baseline_spec
-    # An object schema because response-body-is-object requires one, and an example because response-body-example
-    # requires one; the example's contents are arbitrary.
+def _body(faker: Faker, *, media_type: str) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # matches _baseline_spec
+    """Build a request body or response with a description and one media type.
+
+    The description is there because request-body-description and response-body-description require one, the object
+    schema because response-body-is-object requires one, and the example because request-body-example and
+    response-body-example require one. The description's and the example's contents are arbitrary.
+    """
     return {
         "description": faker.sentence(),
         "content": {media_type: {"schema": {"type": "object"}, "example": {faker.word(): faker.word()}}},
@@ -82,25 +86,20 @@ def _baseline_spec(faker: Faker) -> dict[str, Any]:  # pyrefly: ignore[explicit-
                         }
                     ],
                     "responses": {
-                        "200": _response(faker, media_type="application/json"),
+                        "200": _body(faker, media_type="application/json"),
                         # path-parameter-operations-document-404 requires a 404 on a path with a parameter, and the
                         # error-response rules require it to be problem+json.
-                        "404": _response(faker, media_type="application/problem+json"),
+                        "404": _body(faker, media_type="application/problem+json"),
                     },
                 },
             },
             COLLECTION_PATH: {
+                # The request body rules need an operation that takes a body, which no-body-on-get-or-delete rules
+                # out for a GET; any of POST, PUT or PATCH would do.
                 "post": {
                     "operationId": faker.word(),
                     "tags": [tag],
-                    # request-body-description and request-body-example require a description and an example; their
-                    # contents are arbitrary.
-                    "requestBody": {
-                        "description": faker.sentence(),
-                        "content": {
-                            "application/json": {"schema": {"type": "object"}, "example": {faker.word(): faker.word()}}
-                        },
-                    },
+                    "requestBody": _body(faker, media_type="application/json"),
                 },
             },
         },
