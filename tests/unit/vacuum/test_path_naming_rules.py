@@ -28,7 +28,7 @@ class TestPathNoGenericId(GivenBaselineSpec):
             pytest.param(("widget_id",), [], id="non-generic-name"),
         ],
     )
-    def test_When_path_added__Then_it_fires_only_for_a_generic_parameter_name(
+    def test_When_path_names_a_parameter__Then_it_fires_only_for_a_generic_name(
         self, candidate_parameter_names: tuple[str, ...], expected_rule_ids: list[str]
     ) -> None:
         path = f"{_RESOURCE}/{{{self.faker.random_element(candidate_parameter_names)}}}"
@@ -56,7 +56,7 @@ class TestNoActionVerbsInPath(GivenBaselineSpec):
             pytest.param(tuple(f"{verb}s" for verb in _ACTION_VERBS), [], id="arbitrary-verb-starting-a-longer-word"),
         ],
     )
-    def test_When_path_added__Then_it_fires_only_for_an_action_verb_segment(
+    def test_When_path_segment_starts_with_an_action_verb__Then_it_fires_only_when_the_verb_is_a_whole_word(
         self, candidate_last_segments: tuple[str, ...], expected_rule_ids: list[str]
     ) -> None:
         path = f"{_RESOURCE}/{self.faker.random_element(candidate_last_segments)}"
@@ -75,7 +75,7 @@ class TestNoUrlVersioning(GivenBaselineSpec):
             pytest.param(f"{_RESOURCE}/v{{version}}{_PLURAL_WORD}", [], id="version-continuing-into-a-word"),
         ],
     )
-    def test_When_path_added__Then_it_fires_only_for_a_whole_version_segment(
+    def test_When_path_segment_starts_with_a_version__Then_it_fires_only_for_a_whole_version_segment(
         self, path_template: str, expected_rule_ids: list[str]
     ) -> None:
         # Any version number matches; 1-3 because resources-plural allowlists only v1-v3 and would also fire on others.

@@ -26,7 +26,7 @@ class TestNoDiscouragedStatusCodes(GivenBaselineSpec):
             pytest.param(("422",), [], id="fastapi-validation-error"),
         ],
     )
-    def test_When_response_added__Then_it_fires_only_for_a_discouraged_code(
+    def test_When_response_uses_a_code_zalando_discourages__Then_it_fires_except_for_fastapi_validation_errors(
         self, candidate_codes: tuple[str, ...], expected_rule_ids: list[str]
     ) -> None:
         response_path = self.add_item_get_response(code=self.faker.random_element(candidate_codes))
@@ -63,7 +63,7 @@ class TestNoRedirectResponses(GivenBaselineSpec):
             pytest.param(("304",), [], id="not-modified"),
         ],
     )
-    def test_When_response_added__Then_it_fires_only_for_a_redirect(
+    def test_When_response_uses_a_3xx_code__Then_it_fires_only_for_a_redirect(
         self, candidate_codes: tuple[str, ...], expected_rule_ids: list[str]
     ) -> None:
         response_path = self.add_item_get_response(code=self.faker.random_element(candidate_codes))
@@ -94,7 +94,7 @@ class TestLocationHeaderOn201(GivenBaselineSpec):
 
 
 class TestPathParameterOperationsDocument404(GivenBaselineSpec):
-    def test_When_operation_on_a_parameterized_path_drops_its_404__Then_it_fires_at_the_missing_response(self) -> None:
+    def test_When_operation_on_a_parameterized_path_has_no_404__Then_it_fires_at_the_missing_response(self) -> None:
         del self.item_get_operation["responses"]["404"]
 
         findings = self.run_vacuum()

@@ -2,7 +2,7 @@ from .helpers import GivenBaselineSpec
 
 
 class TestBaselineSpec(GivenBaselineSpec):
-    def test_When_linted_unchanged__Then_no_rule_fires(self) -> None:
+    def test_When_linted__Then_no_rule_fires(self) -> None:
         findings = self.run_vacuum()
 
         assert findings == []
