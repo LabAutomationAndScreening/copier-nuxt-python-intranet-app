@@ -33,17 +33,17 @@ class TestNoDiscouragedStatusCodes(GivenBaselineSpec):
 
 class TestOfficialStatusCodes(GivenBaselineSpec):
     @pytest.mark.parametrize(
-        ("candidate_codes", "expected_rule_ids"),
+        "candidate_codes",
         [
-            pytest.param(_UNREGISTERED_4XX_CODES, ["official-status-codes"], id="arbitrary-unregistered-4xx"),
-            pytest.param(_RETIRED_CODES, ["official-status-codes"], id="arbitrary-retired-code"),
+            pytest.param(_UNREGISTERED_4XX_CODES, id="arbitrary-unregistered-4xx"),
+            pytest.param(_RETIRED_CODES, id="arbitrary-retired-code"),
         ],
     )
-    def test_When_response_added__Then_it_fires_only_for_an_unofficial_code(
-        self, candidate_codes: tuple[str, ...], expected_rule_ids: list[str]
+    def test_When_response_uses_an_unofficial_code__Then_it_fires_at_the_response(
+        self, candidate_codes: tuple[str, ...]
     ) -> None:
         response_path = self.add_item_get_response(code=self.faker.random_element(candidate_codes))
 
         findings = self.run_vacuum()
 
-        assert findings == [(rule_id, response_path) for rule_id in expected_rule_ids]
+        assert findings == [("official-status-codes", response_path)]
