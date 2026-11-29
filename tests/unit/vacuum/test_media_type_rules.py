@@ -1,3 +1,5 @@
+import pytest
+
 from .helpers import COLLECTION_PATH
 from .helpers import ITEM_PATH
 from .helpers import GivenBaselineSpec
@@ -51,3 +53,14 @@ class TestErrorResponsesDocumentProblemJson(GivenBaselineSpec):
         findings = self.run_vacuum()
 
         assert findings == [("error-responses-document-problem-json", ("paths", ITEM_PATH, "get", "responses", "404"))]
+
+    @pytest.mark.parametrize("response_key", [pytest.param("default", id="default-catch-all")])
+    def test_When_error_response_added_without_content__Then_it_fires_at_the_response(self, response_key: str) -> None:
+        responses = self.item_get_operation["responses"]
+        responses[response_key] = {"description": self.faker.sentence()}
+
+        findings = self.run_vacuum()
+
+        assert findings == [
+            ("error-responses-document-problem-json", ("paths", ITEM_PATH, "get", "responses", response_key))
+        ]
