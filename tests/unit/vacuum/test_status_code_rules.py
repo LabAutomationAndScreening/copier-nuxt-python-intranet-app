@@ -1,3 +1,5 @@
+import copy
+
 import pytest
 
 from .helpers import COLLECTION_PATH
@@ -16,6 +18,9 @@ _RETIRED_CODES = ("104", "418", "510")
 
 # The registered redirect codes, apart from 304 Not Modified and the unused 306.
 _REDIRECT_CODES = ("300", "301", "302", "303", "305", "307", "308")
+
+# The operations an OpenAPI path item can hold.
+_OPERATION_METHODS = ("get", "put", "post", "delete", "options", "head", "patch", "trace")
 
 
 class TestNoDiscouragedStatusCodes(GivenBaselineSpec):
@@ -95,8 +100,15 @@ class TestLocationHeaderOn201(GivenBaselineSpec):
 
 class TestPathParameterOperationsDocument404(GivenBaselineSpec):
     def test_When_operation_on_a_parameterized_path_has_no_404__Then_it_fires_at_the_missing_response(self) -> None:
-        del self.item_get_operation["responses"]["404"]
+        method = self.faker.random_element(_OPERATION_METHODS)
+        # A copy of the item GET keeps its path parameter declared, so the missing 404 is all that differs.
+        operation = copy.deepcopy(self.item_get_operation)
+        del operation["responses"]["404"]
+        operation["operationId"] = self.faker.unique.word()
+        self.spec["paths"][ITEM_PATH][method] = operation
 
         findings = self.run_vacuum()
 
-        assert findings == [("path-parameter-operations-document-404", ("paths", ITEM_PATH, "get", "responses", "404"))]
+        assert findings == [
+            ("path-parameter-operations-document-404", ("paths", ITEM_PATH, method, "responses", "404"))
+        ]
