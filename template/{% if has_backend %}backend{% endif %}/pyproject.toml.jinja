@@ -81,6 +81,8 @@ enable_custom_operations = true{% endraw %}{% endif %}{% raw %}
 package = true
 
 [tool.tach]
+# tach enforces modules declared under src in only about half its runs while these roots overlap (src lies
+# inside .): https://github.com/tach-org/tach/issues/967. The tests modules below are unaffected.
 source_roots = ["src", "."]
 exclude = [".venv", "**/__pycache__", "**/*.egg-info", "mutants", "scripts"]
 
