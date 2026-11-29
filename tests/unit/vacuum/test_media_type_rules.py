@@ -5,7 +5,7 @@ from .helpers import GivenBaselineSpec
 
 class TestResponseMediaTypeJson(GivenBaselineSpec):
     def test_When_success_response_is_not_json__Then_it_fires_at_the_media_type(self) -> None:
-        media_type = self.faker.mime_type("text")
+        media_type = self.random_non_json_media_type()
         content = self.item_get_operation["responses"]["200"]["content"]
         content[media_type] = content.pop("application/json")
 
@@ -18,7 +18,7 @@ class TestResponseMediaTypeJson(GivenBaselineSpec):
 
 class TestRequestMediaTypeJson(GivenBaselineSpec):
     def test_When_request_body_is_not_json__Then_it_fires_at_the_media_type(self) -> None:
-        media_type = self.faker.mime_type("text")
+        media_type = self.random_non_json_media_type()
         content = self.collection_post_operation["requestBody"]["content"]
         content[media_type] = content.pop("application/json")
 

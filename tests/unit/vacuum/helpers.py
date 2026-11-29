@@ -171,6 +171,10 @@ class GivenBaselineSpec:
     def random_snake_case_name(self) -> str:
         return f"{self.faker.word()}_{self.faker.word()}"
 
+    def random_non_json_media_type(self) -> str:
+        # No text/* media type is JSON, so any of them lies outside both application/json and application/problem+json.
+        return self.faker.mime_type("text")
+
     def query_parameter(self, *, name: str) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # matches _baseline_spec
         # Only the name varies between cases; the description and the string type are arbitrary, present so that no
         # other rule fires.
