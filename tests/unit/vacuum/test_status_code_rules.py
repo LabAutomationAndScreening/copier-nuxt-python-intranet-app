@@ -53,9 +53,18 @@ class TestOfficialStatusCodes(GivenBaselineSpec):
 
 
 class TestNoRedirectResponses(GivenBaselineSpec):
-    def test_When_response_uses_a_redirect_code__Then_it_fires_at_the_response(self) -> None:
-        response_path = self.add_item_get_response(code=self.faker.random_element(_REDIRECT_CODES))
+    @pytest.mark.parametrize(
+        ("candidate_codes", "expected_rule_ids"),
+        [
+            pytest.param(_REDIRECT_CODES, ["no-redirect-responses"], id="arbitrary-redirect"),
+            pytest.param(("304",), [], id="not-modified"),
+        ],
+    )
+    def test_When_response_added__Then_it_fires_only_for_a_redirect(
+        self, candidate_codes: tuple[str, ...], expected_rule_ids: list[str]
+    ) -> None:
+        response_path = self.add_item_get_response(code=self.faker.random_element(candidate_codes))
 
         findings = self.run_vacuum()
 
-        assert findings == [("no-redirect-responses", response_path)]
+        assert findings == [(rule_id, response_path) for rule_id in expected_rule_ids]
