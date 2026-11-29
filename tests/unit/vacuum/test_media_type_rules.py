@@ -42,3 +42,12 @@ class TestErrorResponseMediaTypesProblemJson(GivenBaselineSpec):
                 ("paths", ITEM_PATH, "get", "responses", "404", "content", "application/json"),
             )
         ]
+
+
+class TestErrorResponsesDocumentProblemJson(GivenBaselineSpec):
+    def test_When_error_response_has_no_content__Then_it_fires_at_the_response(self) -> None:
+        del self.item_get_operation["responses"]["404"]["content"]
+
+        findings = self.run_vacuum()
+
+        assert findings == [("error-responses-document-problem-json", ("paths", ITEM_PATH, "get", "responses", "404"))]
