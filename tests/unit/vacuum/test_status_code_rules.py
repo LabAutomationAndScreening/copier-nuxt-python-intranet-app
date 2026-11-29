@@ -12,6 +12,9 @@ _UNREGISTERED_4XX_CODES = tuple(str(code) for code in range(452, 500))
 # expired. 306, also marked unused, is left out because no-redirect-responses flags it as well.
 _RETIRED_CODES = ("104", "418", "510")
 
+# The registered redirect codes, apart from 304 Not Modified and the unused 306.
+_REDIRECT_CODES = ("300", "301", "302", "303", "305", "307", "308")
+
 
 class TestNoDiscouragedStatusCodes(GivenBaselineSpec):
     @pytest.mark.parametrize(
@@ -47,3 +50,12 @@ class TestOfficialStatusCodes(GivenBaselineSpec):
         findings = self.run_vacuum()
 
         assert findings == [("official-status-codes", response_path)]
+
+
+class TestNoRedirectResponses(GivenBaselineSpec):
+    def test_When_response_uses_a_redirect_code__Then_it_fires_at_the_response(self) -> None:
+        response_path = self.add_item_get_response(code=self.faker.random_element(_REDIRECT_CODES))
+
+        findings = self.run_vacuum()
+
+        assert findings == [("no-redirect-responses", response_path)]
