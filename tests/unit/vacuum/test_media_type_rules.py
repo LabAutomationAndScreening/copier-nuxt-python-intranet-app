@@ -27,3 +27,18 @@ class TestRequestMediaTypeJson(GivenBaselineSpec):
         assert findings == [
             ("request-media-type-json", ("paths", COLLECTION_PATH, "post", "requestBody", "content", media_type))
         ]
+
+
+class TestErrorResponseMediaTypesProblemJson(GivenBaselineSpec):
+    def test_When_error_response_also_documents_plain_json__Then_it_fires_at_the_plain_json_media_type(self) -> None:
+        content = self.item_get_operation["responses"]["404"]["content"]
+        content["application/json"] = content["application/problem+json"]
+
+        findings = self.run_vacuum()
+
+        assert findings == [
+            (
+                "error-response-media-types-problem-json",
+                ("paths", ITEM_PATH, "get", "responses", "404", "content", "application/json"),
+            )
+        ]
