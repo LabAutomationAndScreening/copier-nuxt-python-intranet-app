@@ -166,6 +166,16 @@ class GivenBaselineSpec:
     def problem_json_response(self) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # matches _baseline_spec
         return _body(self.faker, media_type="application/problem+json")
 
+    def add_item_get_response(self, *, code: str) -> SpecPath:
+        """Add a response under `code` to the baseline item's GET, for rules that judge the status code alone.
+
+        The response has a problem+json body, which passes the error-response rules on a 4xx or 5xx and
+        response-media-type-json on any code, so only rules about the code itself can fire. Returns the response's
+        path in the spec.
+        """
+        self.item_get_operation["responses"][code] = self.problem_json_response()
+        return ("paths", ITEM_PATH, "get", "responses", code)
+
     def run_vacuum(self) -> list[Finding]:
         return _run_vacuum(spec=self.spec, tmp_path=self.tmp_path)
 

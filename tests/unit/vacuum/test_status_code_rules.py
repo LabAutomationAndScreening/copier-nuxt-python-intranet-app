@@ -1,6 +1,5 @@
 import pytest
 
-from .helpers import ITEM_PATH
 from .helpers import GivenBaselineSpec
 
 # The codes no-discouraged-status-codes forbids.
@@ -21,13 +20,11 @@ class TestNoDiscouragedStatusCodes(GivenBaselineSpec):
     def test_When_response_added__Then_it_fires_only_for_a_discouraged_code(
         self, candidate_codes: tuple[str, ...], expected_rule_ids: list[str]
     ) -> None:
-        code = self.faker.random_element(candidate_codes)
-        # A problem+json body passes the error-response rules on a 4xx or 5xx, and response-media-type-json on any code.
-        self.item_get_operation["responses"][code] = self.problem_json_response()
+        response_path = self.add_item_get_response(code=self.faker.random_element(candidate_codes))
 
         findings = self.run_vacuum()
 
-        assert findings == [(rule_id, ("paths", ITEM_PATH, "get", "responses", code)) for rule_id in expected_rule_ids]
+        assert findings == [(rule_id, response_path) for rule_id in expected_rule_ids]
 
 
 class TestOfficialStatusCodes(GivenBaselineSpec):
@@ -40,9 +37,8 @@ class TestOfficialStatusCodes(GivenBaselineSpec):
     def test_When_response_added__Then_it_fires_only_for_an_unregistered_code(
         self, candidate_codes: tuple[str, ...], expected_rule_ids: list[str]
     ) -> None:
-        code = self.faker.random_element(candidate_codes)
-        self.item_get_operation["responses"][code] = self.problem_json_response()
+        response_path = self.add_item_get_response(code=self.faker.random_element(candidate_codes))
 
         findings = self.run_vacuum()
 
-        assert findings == [(rule_id, ("paths", ITEM_PATH, "get", "responses", code)) for rule_id in expected_rule_ids]
+        assert findings == [(rule_id, response_path) for rule_id in expected_rule_ids]
