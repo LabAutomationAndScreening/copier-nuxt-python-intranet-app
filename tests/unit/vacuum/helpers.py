@@ -74,7 +74,8 @@ def _baseline_spec(faker: Faker) -> dict[str, Any]:  # pyrefly: ignore[explicit-
         "paths": {
             ITEM_PATH: {
                 "get": {
-                    "operationId": faker.word(),
+                    # unique because operation-operationId-unique flags two operations that share an id
+                    "operationId": faker.unique.word(),
                     "tags": [tag],
                     "parameters": [
                         {
@@ -97,7 +98,7 @@ def _baseline_spec(faker: Faker) -> dict[str, Any]:  # pyrefly: ignore[explicit-
                 # The request body rules need an operation that takes a body, which no-body-on-get-or-delete rules
                 # out for a GET; any of POST, PUT or PATCH would do.
                 "post": {
-                    "operationId": faker.word(),
+                    "operationId": faker.unique.word(),
                     "tags": [tag],
                     "requestBody": _body(faker, media_type="application/json"),
                 },
