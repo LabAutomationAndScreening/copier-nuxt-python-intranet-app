@@ -224,6 +224,13 @@ async def _bind_trace_id(request: Request, call_next: Callable[[Request], Awaita
         return await call_next(request)
 
 
+class NotAStatusCodeError(ValueError):
+    def __init__(self, *, status_code: int) -> None:
+        super().__init__(
+            f"{status_code} is not an HTTP status code: they range from {_LOWEST_STATUS_CODE} to {_HIGHEST_STATUS_CODE}"
+        )
+
+
 UNNAMED_STATUS_PROBLEM_TITLE = "HTTP Error"
 VALIDATION_PROBLEM_TITLE = "Validation Error"
 
@@ -239,9 +246,9 @@ def problem_title(status_code: int) -> str:
     the documented examples state the same title as the responses routes actually send.
     """
     if status_code < _LOWEST_STATUS_CODE:
-        raise ValueError(f"{status_code} is not an HTTP status code: the lowest is {_LOWEST_STATUS_CODE}")
+        raise NotAStatusCodeError(status_code=status_code)
     if status_code > _HIGHEST_STATUS_CODE:
-        raise ValueError(f"{status_code} is not an HTTP status code: the highest is {_HIGHEST_STATUS_CODE}")
+        raise NotAStatusCodeError(status_code=status_code)
     try:
         return HTTPStatus(status_code).phrase
     except ValueError:
