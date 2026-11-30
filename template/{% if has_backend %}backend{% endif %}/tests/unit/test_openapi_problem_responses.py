@@ -1,11 +1,14 @@
 from uuid import uuid4
 
+from backend_api.fast_api_exception_handlers import UNNAMED_STATUS_PROBLEM_TITLE
 from backend_api.fast_api_exception_handlers import ValidationProblemDetails
 from backend_api.openapi_problem_responses import PROBLEM_DETAILS_REF
 from backend_api.openapi_problem_responses import PROBLEM_JSON_MEDIA_TYPE
 from backend_api.openapi_problem_responses import ProblemExample
 from backend_api.openapi_problem_responses import problem_response
 from fastapi import status
+
+from .status_code_helpers import random_error_status_code_http_status_does_not_name
 
 
 def _random_instance() -> str:
@@ -51,6 +54,17 @@ def test_Given_status_description_and_instance__Then_example_is_synthesized_from
     assert example["status"] == status.HTTP_404_NOT_FOUND
     assert example["detail"] == "Widget not found"
     assert example["instance"] == instance
+
+
+def test_Given_a_status_code_http_status_does_not_name__Then_example_is_given_the_generic_title() -> None:
+    status_code = random_error_status_code_http_status_does_not_name()
+
+    example = problem_response(status_code, str(uuid4()), instance=_random_instance())[status_code]["content"][
+        PROBLEM_JSON_MEDIA_TYPE
+    ]["example"]
+
+    assert example["status"] == status_code
+    assert example["title"] == UNNAMED_STATUS_PROBLEM_TITLE
 
 
 def test_Given_named_examples__Then_content_carries_an_entry_per_name() -> None:

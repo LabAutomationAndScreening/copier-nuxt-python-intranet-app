@@ -32,6 +32,7 @@ from pydantic import Field
 from pytest_mock import MockerFixture
 
 from .spy_helpers import logged_message
+from .status_code_helpers import random_error_status_code_http_status_does_not_name
 
 
 def _random_error_status_code() -> int:
@@ -43,11 +44,6 @@ def _random_error_status_code() -> int:
             status.HTTP_503_SERVICE_UNAVAILABLE,
         )
     )
-
-
-def _random_error_status_code_http_status_does_not_name() -> int:
-    named_codes = {member.value for member in HTTPStatus}
-    return random.choice([code for code in range(400, 600) if code not in named_codes])
 
 
 # The route is arbitrary in every respect: any route that takes a boolean query parameter would do, and this is one
@@ -406,7 +402,7 @@ class TestExceptionHandlers:
     def test_Given_route_mocked_to_raise_an_http_exception_with_a_status_code_http_status_does_not_name__Then_the_problem_keeps_that_status__and_is_given_the_generic_title(
         self,
     ):
-        expected_status_code = _random_error_status_code_http_status_does_not_name()
+        expected_status_code = random_error_status_code_http_status_does_not_name()
         expected_detail = str(uuid4())
         _make_the_arbitrary_route_raise(
             self.mocker, HTTPException(status_code=expected_status_code, detail=expected_detail)
