@@ -440,14 +440,15 @@ def _inputs_cannot_fail_validation(route: APIRoute) -> bool:
     if route.body_field is not None:
         return False
     for field in get_flat_params(route.dependant):
-        if not isinstance(field.field_info, params.Path):
-            if field.field_info.is_required():
-                return False
-            if field.field_info.annotation != str | None:
-                return False
-        elif field.field_info.annotation is not str:
+        field_info = field.field_info
+        if len(field_info.metadata) > 0:
             return False
-        if len(field.field_info.metadata) > 0:
+        if isinstance(field_info, params.Path):
+            if field_info.annotation is not str:
+                return False
+        elif field_info.is_required():
+            return False
+        elif field_info.annotation != str | None:
             return False
     return True
 
