@@ -212,8 +212,15 @@ class TestWhenOpenapiSchemaGenerated:
         assert str(status.HTTP_500_INTERNAL_SERVER_ERROR) in responses
         assert _UNPROCESSABLE_CONTENT not in responses
 
+    @pytest.mark.parametrize(
+        "status_code_key",
+        [
+            pytest.param(status.HTTP_422_UNPROCESSABLE_CONTENT, id="integer-status-code-key"),
+            pytest.param(str(status.HTTP_422_UNPROCESSABLE_CONTENT), id="string-status-code-key"),
+        ],
+    )
     def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_on_a_router_included_declaring_a_422_with_no_content__Then_its_422_documents_validation_problem_details(
-        self,
+        self, status_code_key: int | str
     ):
         route_app = _app_with_a_route_leaving_its_422_to_fastapi()
         router = APIRouter()
@@ -225,7 +232,7 @@ class TestWhenOpenapiSchemaGenerated:
         route_app.include_router(
             router,
             prefix=_ROUTER_PREFIX,
-            responses={status.HTTP_422_UNPROCESSABLE_CONTENT: {"description": str(uuid4())}},
+            responses={status_code_key: {"description": str(uuid4())}},
         )
         register_exception_handlers(route_app)
 

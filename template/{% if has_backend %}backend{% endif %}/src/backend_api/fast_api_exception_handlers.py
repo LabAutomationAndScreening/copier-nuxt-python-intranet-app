@@ -492,7 +492,7 @@ def _operations_never_answering_unprocessable_content(app: FastAPI) -> set[Opera
             continue
         if status.HTTP_422_UNPROCESSABLE_CONTENT in route_context.responses:
             continue
-        if str(status.HTTP_422_UNPROCESSABLE_CONTENT) in route.responses:
+        if str(status.HTTP_422_UNPROCESSABLE_CONTENT) in route_context.responses:
             continue
         if _inputs_cannot_fail_validation(route_context):
             # Starlette's Route allows methods to be None, but APIRoute defaults it to GET
