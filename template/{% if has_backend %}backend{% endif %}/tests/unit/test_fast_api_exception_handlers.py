@@ -32,18 +32,8 @@ from pydantic import Field
 from pytest_mock import MockerFixture
 
 from .spy_helpers import logged_message
+from .status_code_helpers import random_error_status_code
 from .status_code_helpers import random_error_status_code_http_status_does_not_name
-
-
-def _random_error_status_code() -> int:
-    return random.choice(
-        (
-            status.HTTP_400_BAD_REQUEST,
-            status.HTTP_403_FORBIDDEN,
-            status.HTTP_409_CONFLICT,
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-        )
-    )
 
 
 # The route is arbitrary in every respect: any route that takes a boolean query parameter would do, and this is one
@@ -187,7 +177,7 @@ _DOCUMENTED_PROBLEM_ROUTE = "/widgets"
 @pytest.mark.parametrize(
     ("status_code", "problem_model"),
     [
-        pytest.param(_random_error_status_code(), ProblemDetails, id="arbitrary-error-status"),
+        pytest.param(random_error_status_code(), ProblemDetails, id="arbitrary-error-status-http-status-names"),
         pytest.param(
             status.HTTP_422_UNPROCESSABLE_CONTENT, ValidationProblemDetails, id="422-listing-validation-issues"
         ),
@@ -434,7 +424,7 @@ class TestExceptionHandlers:
         assert _ARBITRARY_ROUTE in log_message
 
     def test_Given_route_raises_http_exception_with_a_non_string_detail__Then_detail_is_json_encoded(self):
-        expected_status_code = _random_error_status_code()
+        expected_status_code = random_error_status_code()
         expected_detail = {"field": str(uuid4()), "values": [random.randint(1, 100), random.randint(1, 100)]}
         _make_the_arbitrary_route_raise(
             self.mocker, HTTPException(status_code=expected_status_code, detail=expected_detail)
