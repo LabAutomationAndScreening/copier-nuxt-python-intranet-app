@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi import Request
 from fastapi import params
 from fastapi import status
+from fastapi.dependencies.models import Dependant
 from fastapi.dependencies.utils import get_flat_params
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -439,7 +440,7 @@ def _document_error_responses(responses: dict[str, JsonValue], *, can_answer_unp
     )
 
 
-def _inputs_cannot_fail_validation(route: APIRoute) -> bool:
+def _inputs_cannot_fail_validation(route: APIRoute, *, dependant: Dependant) -> bool:
     """Whether every value the route validates, including its dependencies' parameters, is valid whatever is sent.
 
     A request body can always fail, if only by being malformed JSON. A path parameter is always present once the route
@@ -451,7 +452,7 @@ def _inputs_cannot_fail_validation(route: APIRoute) -> bool:
     """
     if route.body_field is not None:
         return False
-    for field in get_flat_params(route.dependant):
+    for field in get_flat_params(dependant):
         field_info = field.field_info
         if len(field_info.metadata) > 0:
             return False
@@ -490,7 +491,7 @@ def _operations_never_answering_unprocessable_content(app: FastAPI) -> set[Opera
             continue
         if str(status.HTTP_422_UNPROCESSABLE_CONTENT) in route.responses:
             continue
-        if _inputs_cannot_fail_validation(route):
+        if _inputs_cannot_fail_validation(route, dependant=route_context.dependant):
             # Starlette's Route allows methods to be None, but APIRoute defaults it to GET
             assert route.methods is not None, f"Expected APIRoute {route.path_format} to have its methods set"
             path_format = route_context.path_format
