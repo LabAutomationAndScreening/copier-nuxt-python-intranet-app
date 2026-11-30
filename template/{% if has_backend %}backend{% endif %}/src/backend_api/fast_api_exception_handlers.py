@@ -482,6 +482,8 @@ def _operations_never_answering_unprocessable_content(app: FastAPI) -> set[Opera
 
     `app.routes` holds a single entry for each router passed to include_router(), so the routes are read through
     iter_route_contexts(), which expands each router into its routes with their prefixed paths, as get_openapi() does.
+    Each route's responses and dependencies are read from its context too, since the context adds those passed to
+    include_router() to the route's own.
     """
     operations: set[OperationKey] = set()
     for route_context in iter_route_contexts(app.routes):
