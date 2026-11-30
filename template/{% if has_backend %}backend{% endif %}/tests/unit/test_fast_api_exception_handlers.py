@@ -32,8 +32,8 @@ from pydantic import Field
 from pytest_mock import MockerFixture
 
 from .spy_helpers import logged_message
-from .status_code_helpers import random_error_status_code
 from .status_code_helpers import random_error_status_code_http_status_does_not_name
+from .status_code_helpers import random_error_status_code_http_status_names
 
 
 # The route is arbitrary in every respect: any route that takes a boolean query parameter would do, and this is one
@@ -177,7 +177,9 @@ _DOCUMENTED_PROBLEM_ROUTE = "/widgets"
 @pytest.mark.parametrize(
     ("status_code", "problem_model"),
     [
-        pytest.param(random_error_status_code(), ProblemDetails, id="arbitrary-error-status-http-status-names"),
+        pytest.param(
+            random_error_status_code_http_status_names(), ProblemDetails, id="arbitrary-error-status-http-status-names"
+        ),
         pytest.param(
             status.HTTP_422_UNPROCESSABLE_CONTENT, ValidationProblemDetails, id="422-listing-validation-issues"
         ),
@@ -218,7 +220,7 @@ def test_Given_a_route_documenting_a_problem__When_the_route_raises_it__Then_the
 
 
 def test_Given_a_route_documenting_a_problem_by_named_examples__When_the_route_raises_one_example__Then_the_response_body_is_that_example_value_apart_from_its_trace_id():
-    status_code = random_error_status_code()
+    status_code = random_error_status_code_http_status_names()
     example_name = str(uuid4())
     example = ProblemExample(summary=str(uuid4()), detail=str(uuid4()))
     documented_app = _app_with_a_route_leaving_its_422_to_fastapi()
@@ -455,7 +457,7 @@ class TestExceptionHandlers:
         assert _ARBITRARY_ROUTE in log_message
 
     def test_Given_route_raises_http_exception_with_a_non_string_detail__Then_detail_is_json_encoded(self):
-        expected_status_code = random_error_status_code()
+        expected_status_code = random_error_status_code_http_status_names()
         expected_detail = {"field": str(uuid4()), "values": [random.randint(1, 100), random.randint(1, 100)]}
         _make_the_arbitrary_route_raise(
             self.mocker, HTTPException(status_code=expected_status_code, detail=expected_detail)
