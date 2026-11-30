@@ -22,10 +22,13 @@ from backend_api.fast_api_exception_handlers import register_exception_handlers
 from backend_api.openapi_problem_responses import PROBLEM_JSON_MEDIA_TYPE
 from backend_api.openapi_problem_responses import ProblemExample
 from backend_api.openapi_problem_responses import problem_response
+from fastapi import Cookie
 from fastapi import Depends
 from fastapi import FastAPI
+from fastapi import Header
 from fastapi import HTTPException
 from fastapi import Path
+from fastapi import Query
 from fastapi import status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
@@ -290,13 +293,14 @@ class TestWhenOpenapiSchemaGenerated:
         assert _UNPROCESSABLE_CONTENT in responses
         assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
 
-    def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_a_required_unconstrained_nullable_string_query_parameter__Then_it_documents_its_422_as_validation_problem_details(
+    def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_a_required_unconstrained_nullable_string_parameter_from_an_arbitrary_location_outside_the_path__Then_it_documents_its_422_as_validation_problem_details(
         self,
     ):
+        location = random.choice((Query, Header, Cookie))
         route_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
         @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
-        def required_query(thing_id: str, value: str | None) -> None:
+        def required_parameter(thing_id: str, value: Annotated[str | None, location()]) -> None:
             pass
 
         register_exception_handlers(route_app)
