@@ -45,7 +45,13 @@ from .openapi_schema_simplifier import collapse_nullable_anyof
 logger = logging.getLogger(__name__)
 
 
-_HTTP_STATUS_SCHEMA: dict[str, JsonValue] = {"format": "int32", "minimum": 100, "maximum": 599}
+_LOWEST_STATUS_CODE = 100
+_HIGHEST_STATUS_CODE = 599
+_HTTP_STATUS_SCHEMA: dict[str, JsonValue] = {
+    "format": "int32",
+    "minimum": _LOWEST_STATUS_CODE,
+    "maximum": _HIGHEST_STATUS_CODE,
+}
 
 
 PROBLEM_JSON_MEDIA_TYPE = "application/problem+json"
@@ -185,11 +191,16 @@ def problem_title(status_code: int) -> str:
     """Title a problem with its HTTP status phrase, as RFC 9457 suggests for a problem whose type is about:blank.
 
     A status code HTTPStatus has no phrase for (a route may raise any code, such as 499) gets a generic title instead.
-    The phrase is the running Python's: 3.13 moved 413, 414, 416 and 422 to RFC 9110's wording ("Unprocessable
+    A code outside 100-599 is no status code at all, so it raises: a typo such as 4040 in problem_response() fails
+    when the app is imported rather than documenting a response no server can send. The phrase is the running Python's: 3.13 moved 413, 414, 416 and 422 to RFC 9110's wording ("Unprocessable
     Content" rather than 3.12's "Unprocessable Entity"), so those titles change with a Python upgrade. RFC 9457 tells
     clients not to parse a title, so nothing pins the older wording. The handlers and the problem examples documented in the OpenAPI schema both title problems through this, so
     the documented examples state the same title as the responses routes actually send.
     """
+    if status_code < _LOWEST_STATUS_CODE:
+        raise ValueError(f"{status_code} is not an HTTP status code: the lowest is {_LOWEST_STATUS_CODE}")
+    if status_code > _HIGHEST_STATUS_CODE:
+        raise ValueError(f"{status_code} is not an HTTP status code: the highest is {_HIGHEST_STATUS_CODE}")
     try:
         return HTTPStatus(status_code).phrase
     except ValueError:

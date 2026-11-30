@@ -1,5 +1,8 @@
+import random
 from http import HTTPStatus
 from uuid import uuid4
+
+import pytest
 
 from backend_api.fast_api_exception_handlers import UNNAMED_STATUS_PROBLEM_TITLE
 from backend_api.fast_api_exception_handlers import ValidationProblemDetails
@@ -66,6 +69,20 @@ def test_Given_a_status_code_http_status_does_not_name__Then_example_is_given_th
 
     assert example["status"] == status_code
     assert example["title"] == UNNAMED_STATUS_PROBLEM_TITLE
+
+
+def test_Given_a_status_code_below_the_status_code_range__Then_documenting_it_raises_naming_the_code() -> None:
+    status_code = random.randint(0, 99)
+
+    with pytest.raises(ValueError, match=rf"\b{status_code}\b"):
+        _ = problem_response(status_code, str(uuid4()), instance=_random_instance())
+
+
+def test_Given_a_status_code_above_the_status_code_range__Then_documenting_it_raises_naming_the_code() -> None:
+    status_code = random.randint(600, 9999)  # past the 5xx class, up to a four-digit typo such as 4040
+
+    with pytest.raises(ValueError, match=rf"\b{status_code}\b"):
+        _ = problem_response(status_code, str(uuid4()), instance=_random_instance())
 
 
 def test_Given_named_examples__Then_content_carries_an_entry_per_name() -> None:
