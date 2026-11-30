@@ -756,14 +756,14 @@ def test_Given_a_route_documenting_a_problem__When_the_route_raises_it__Then_the
 
     response = client.get(_DOCUMENTED_PROBLEM_ROUTE)
 
+    documented_example = documented_app.openapi()["paths"][_DOCUMENTED_PROBLEM_ROUTE]["get"]["responses"][
+        str(status_code)
+    ]["content"][PROBLEM_JSON_MEDIA_TYPE]["example"]
     sent = problem_model.model_validate(response.json())
-    documented = problem_model.model_validate(
-        documented_app.openapi()["paths"][_DOCUMENTED_PROBLEM_ROUTE]["get"]["responses"][str(status_code)]["content"][
-            PROBLEM_JSON_MEDIA_TYPE
-        ]["example"]
-    )
+    documented = problem_model.model_validate(documented_example)
 
     assert response.status_code == status_code
+    assert set(response.json()) == set(documented_example)
     assert sent.model_dump(exclude={"trace_id"}) == documented.model_dump(exclude={"trace_id"})
 
 
@@ -781,14 +781,14 @@ def test_Given_a_route_documenting_a_problem_by_named_examples__When_the_route_r
 
     response = client.get(_DOCUMENTED_PROBLEM_ROUTE)
 
+    documented_example = documented_app.openapi()["paths"][_DOCUMENTED_PROBLEM_ROUTE]["get"]["responses"][
+        str(status_code)
+    ]["content"][PROBLEM_JSON_MEDIA_TYPE]["examples"][example_name]["value"]
     sent = ProblemDetails.model_validate(response.json())
-    documented = ProblemDetails.model_validate(
-        documented_app.openapi()["paths"][_DOCUMENTED_PROBLEM_ROUTE]["get"]["responses"][str(status_code)]["content"][
-            PROBLEM_JSON_MEDIA_TYPE
-        ]["examples"][example_name]["value"]
-    )
+    documented = ProblemDetails.model_validate(documented_example)
 
     assert response.status_code == status_code
+    assert set(response.json()) == set(documented_example)
     assert sent.model_dump(exclude={"trace_id"}) == documented.model_dump(exclude={"trace_id"})
 
 
