@@ -35,6 +35,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.testclient import TestClient
 from pydantic import AfterValidator
+from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import JsonValue
 from pytest_mock import MockerFixture
@@ -144,6 +145,16 @@ def _route_with_one_path_parameter_converted_by(converter: str) -> str:
 
 def _random_non_string_path_converter() -> str:
     return random.choice(("int", "float", "uuid"))
+
+
+class _ParametersForbiddingExtraKeys(CamelCaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    value: str | None = None
+
+
+class _ParametersWithNoRules(CamelCaseModel):
+    value: str | None = None
 
 
 # Arbitrary in every respect: any prefixes work.
@@ -401,6 +412,32 @@ class TestWhenOpenapiSchemaGenerated:
 
         assert str(status.HTTP_500_INTERNAL_SERVER_ERROR) in responses
         assert _UNPROCESSABLE_CONTENT not in responses
+
+    @pytest.mark.parametrize(
+        "parameter_model",
+        [
+            pytest.param(_ParametersForbiddingExtraKeys, id="model-rejecting-keys-its-fields-do-not-name"),
+            pytest.param(_ParametersWithNoRules, id="model-whose-fields-alone-cannot-fail"),
+        ],
+    )
+    def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_a_parameter_model_of_only_an_optional_unconstrained_string_from_an_arbitrary_location_outside_the_path__Then_it_documents_its_422_as_validation_problem_details(
+        self, parameter_model: type[CamelCaseModel]
+    ):
+        location = random.choice((Query, Header, Cookie))
+        route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+        @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
+        def with_parameter_model(thing_id: str, parameters: Annotated[parameter_model, location()]) -> None:
+            pass
+
+        register_exception_handlers(route_app)
+
+        schema = route_app.openapi()
+
+        responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+
+        assert _UNPROCESSABLE_CONTENT in responses
+        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
 
     def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_documenting_its_own_422__Then_its_description_and_examples_are_kept(
         self,

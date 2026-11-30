@@ -455,16 +455,38 @@ def _path_parameter_cannot_fail(field_info: params.Path, *, convertor: object) -
     return False
 
 
+def _parameter_outside_the_path_cannot_fail(field_info: params.Param) -> bool:
+    """Whether a parameter read from the query string, a header or a cookie is valid whatever is sent.
+
+    It fails when it is required and left out, so only an optional one validated as `str` or `str | None` can't fail:
+    left out, it takes its default.
+    """
+    if field_info.is_required():
+        return False
+    if field_info.annotation is str:
+        return True
+    if field_info.annotation == str | None:
+        return True
+    return False
+
+
 def _inputs_cannot_fail_validation(route_context: RouteContext) -> bool:
     """Whether every value a route validates, including its dependencies' parameters, is valid whatever is sent.
 
     A request body can always fail, if only by being malformed JSON. A path parameter can't fail when it is a plain
-    `str` its route's path doesn't convert. A parameter read from elsewhere in the request (the query
-    string, a header, a cookie) fails when it is required and left out, so only an optional one validated as `str`
-    or `str | None` can't fail: left out, it takes its default. Any constraint or validator attached through
-    `Annotated` (a length limit, a pattern, an AfterValidator) lands in the field's metadata and can fail, even one
-    that leaves the parameter's OpenAPI schema a plain string, which is why this reads the route's dependant rather
-    than the generated schema.
+    `str` its route's path doesn't convert, and a parameter from elsewhere in the request only when it is an optional
+    plain string. Any constraint or validator attached through `Annotated` (a length limit, a pattern, an
+    AfterValidator) lands in the field's metadata and can fail, even one that leaves the parameter's OpenAPI schema a
+    plain string, which is why this reads the route's dependant rather than the generated schema.
+
+    A parameter model (`Annotated[Filters, Query()]`) keeps the 422 whatever its fields: when it is a location's only
+    parameter, get_flat_params() swaps it for the model's own fields, which drops the model-level rules that can reject
+    input its fields don't show (`extra="forbid"`, a model validator). Those fields come from the model, so their
+    field info is pydantic's own rather than one of FastAPI's parameter classes, which is how they are spotted. When
+    the model isn't flattened, its field is typed as the model, which no plain-string check accepts.
+    TODO: a model of only optional plain-string fields with no model-level rules can't fail either, yet keeps its 422.
+    Telling it apart means checking every rule a model can carry, so keeping the 422 for every model is the
+    conservative choice until such a model is common enough to be worth that.
     """
     if route_context.body_field is not None:
         return False
@@ -475,14 +497,12 @@ def _inputs_cannot_fail_validation(route_context: RouteContext) -> bool:
         field_info = field.field_info
         if len(field_info.metadata) > 0:
             return False
+        if not isinstance(field_info, params.Param):
+            return False
         if isinstance(field_info, params.Path):
             if not _path_parameter_cannot_fail(field_info, convertor=path_convertors[field.alias]):
                 return False
-        elif field_info.is_required():
-            return False
-        elif field_info.annotation is str:
-            continue
-        elif field_info.annotation != str | None:
+        elif not _parameter_outside_the_path_cannot_fail(field_info):
             return False
     return True
 
