@@ -203,6 +203,33 @@ def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_paramete
     assert str(status.HTTP_422_UNPROCESSABLE_CONTENT) not in responses
 
 
+@pytest.mark.parametrize(
+    "path_parameter_type",
+    [
+        pytest.param(int, id="non-string-type"),
+    ],
+)
+def test_Given_a_route_whose_only_input_is_a_path_parameter_that_can_fail_validation__When_openapi_schema_generated__Then_it_documents_its_422_as_validation_problem_details(
+    path_parameter_type: type,
+):
+    route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+    @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
+    def constrained(thing_id: path_parameter_type) -> None:
+        pass
+
+    register_exception_handlers(route_app)
+
+    schema = route_app.openapi()
+
+    responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+
+    assert str(status.HTTP_422_UNPROCESSABLE_CONTENT) in responses
+    assert responses[str(status.HTTP_422_UNPROCESSABLE_CONTENT)]["content"] == {
+        PROBLEM_JSON_MEDIA_TYPE: {"schema": {"$ref": f"#/components/schemas/{ValidationProblemDetails.__name__}"}}
+    }
+
+
 class TestGivenARouteTakingAJsonBody:
     @pytest.fixture(autouse=True)
     def _setup(self):
