@@ -1,3 +1,4 @@
+from http import HTTPStatus
 from uuid import uuid4
 
 from backend_api.fast_api_exception_handlers import UNNAMED_STATUS_PROBLEM_TITLE
@@ -50,7 +51,7 @@ def test_Given_status_description_and_instance__Then_example_is_synthesized_from
         status.HTTP_404_NOT_FOUND
     ]["content"][PROBLEM_JSON_MEDIA_TYPE]["example"]
 
-    assert example["title"] == "Not Found"
+    assert example["title"] == HTTPStatus(status.HTTP_404_NOT_FOUND).phrase
     assert example["status"] == status.HTTP_404_NOT_FOUND
     assert example["detail"] == "Widget not found"
     assert example["instance"] == instance
@@ -99,7 +100,7 @@ def test_Given_named_examples__Then_each_value_is_a_complete_problem_details_bod
         "value"
     ]
 
-    assert value["title"] == "Conflict"
+    assert value["title"] == HTTPStatus(status.HTTP_409_CONFLICT).phrase
     assert value["status"] == status.HTTP_409_CONFLICT
     assert value["detail"] == detail
     assert value["instance"] == instance
