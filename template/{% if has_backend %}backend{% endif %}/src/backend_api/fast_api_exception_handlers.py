@@ -497,6 +497,10 @@ def custom_openapi(app: FastAPI) -> dict[str, Any]:  # pyrefly: ignore[explicit-
     """Modify the OpenAPI schema to be more explicit about the generic errors that any route can throw.
 
     This helps with codegen tools such as Kiota.
+
+    An operation whose inputs can never fail validation (no body, path parameters that are plain strings, and only
+    optional plain-string parameters elsewhere) documents no 422, since it never sends one. A route that checks its
+    input itself and raises a 422 declares that response with problem_response(), which keeps it documented.
     """
     if app.openapi_schema is not None:  # don't regenerate the schema on subsequent API calls if it's already been done
         return app.openapi_schema
