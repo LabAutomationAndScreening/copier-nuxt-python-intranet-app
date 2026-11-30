@@ -191,6 +191,11 @@ _DOCUMENTED_PROBLEM_ROUTE = "/widgets"
         pytest.param(
             status.HTTP_422_UNPROCESSABLE_CONTENT, ValidationProblemDetails, id="422-listing-validation-issues"
         ),
+        pytest.param(
+            random_error_status_code_http_status_does_not_name(),
+            ProblemDetails,
+            id="arbitrary-error-status-http-status-does-not-name",
+        ),
     ],
 )
 def test_Given_a_route_documenting_a_problem__When_the_route_raises_it__Then_the_response_body_is_the_documented_example_apart_from_its_trace_id(
