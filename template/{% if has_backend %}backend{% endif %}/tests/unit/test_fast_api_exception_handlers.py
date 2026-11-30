@@ -222,6 +222,34 @@ def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_an_opti
     assert _UNPROCESSABLE_CONTENT not in responses
 
 
+def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_documenting_its_own_422__When_openapi_schema_generated__Then_its_description_and_examples_are_kept():
+    description = str(uuid4())
+    example_name = str(uuid4())
+    route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+    @route_app.get(
+        _ROUTE_WITH_ONE_PATH_PARAMETER,
+        responses=problem_response(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            description,
+            instance=_ROUTE_WITH_ONE_PATH_PARAMETER,
+            examples={example_name: ProblemExample(summary=str(uuid4()), detail=str(uuid4()))},
+        ),
+    )
+    def declared(thing_id: str) -> None:
+        pass
+
+    register_exception_handlers(route_app)
+
+    schema = route_app.openapi()
+
+    responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+
+    assert _UNPROCESSABLE_CONTENT in responses
+    assert responses[_UNPROCESSABLE_CONTENT]["description"] == description
+    assert list(responses[_UNPROCESSABLE_CONTENT]["content"][PROBLEM_JSON_MEDIA_TYPE]["examples"]) == [example_name]
+
+
 def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_a_required_unconstrained_nullable_string_query_parameter__When_openapi_schema_generated__Then_it_documents_its_422_as_validation_problem_details():
     route_app = _app_with_a_route_leaving_its_422_to_fastapi()
 

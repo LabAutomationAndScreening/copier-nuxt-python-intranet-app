@@ -407,9 +407,11 @@ def _document_error_responses(responses: dict[str, JsonValue], *, inputs_can_fai
     """
     unprocessable_content = str(status.HTTP_422_UNPROCESSABLE_CONTENT)
     if unprocessable_content in responses:
-        if not inputs_can_fail_validation:
+        if _documents_problem_json(responses[unprocessable_content]):
+            pass
+        elif not inputs_can_fail_validation:
             del responses[unprocessable_content]
-        elif not _documents_problem_json(responses[unprocessable_content]):
+        else:
             responses[unprocessable_content] = {
                 "description": "Validation Error",
                 "content": {PROBLEM_JSON_MEDIA_TYPE: {"schema": _schema_ref(ValidationProblemDetails)}},
