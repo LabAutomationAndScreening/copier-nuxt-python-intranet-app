@@ -22,6 +22,7 @@ from backend_api.fast_api_exception_handlers import register_exception_handlers
 from backend_api.openapi_problem_responses import PROBLEM_JSON_MEDIA_TYPE
 from backend_api.openapi_problem_responses import ProblemExample
 from backend_api.openapi_problem_responses import problem_response
+from fastapi import Depends
 from fastapi import FastAPI
 from fastapi import HTTPException
 from fastapi import Path
@@ -322,6 +323,26 @@ def test_Given_a_route_whose_only_input_is_a_path_parameter_that_can_fail_valida
 
     @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
     def can_fail_validation(thing_id: path_parameter_type) -> None:
+        pass
+
+    register_exception_handlers(route_app)
+
+    schema = route_app.openapi()
+
+    responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+
+    assert _UNPROCESSABLE_CONTENT in responses
+    assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+
+
+def test_Given_a_route_whose_only_own_input_is_an_unconstrained_string_path_parameter_and_whose_dependency_takes_an_integer_query_parameter__When_openapi_schema_generated__Then_it_documents_its_422_as_validation_problem_details():
+    route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+    def dependency(count: int) -> None:
+        pass
+
+    @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER, dependencies=[Depends(dependency)])
+    def with_dependency(thing_id: str) -> None:
         pass
 
     register_exception_handlers(route_app)
