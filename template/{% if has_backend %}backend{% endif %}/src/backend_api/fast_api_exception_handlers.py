@@ -397,25 +397,35 @@ def _documents_problem_json(response: JsonValue) -> bool:
     return False
 
 
-def _document_error_responses(responses: dict[str, JsonValue], *, inputs_can_fail_validation: bool) -> None:
-    """Document the problem details an operation can answer with, beyond the responses its route declares.
+def _document_unprocessable_content(responses: dict[str, JsonValue], *, inputs_can_fail_validation: bool) -> None:
+    """Document the 422 an operation can answer with, if any.
 
     FastAPI adds a 422 to every operation that validates its input, unless the route declares its own; FastAPI's is
     replaced with the ValidationProblemDetails the validation handler actually sends, or dropped when the operation's
-    inputs can't fail validation, since it would document a response the operation never sends. Every operation can
-    also fail with a 500, and Kiota wants a `default` catch-all; no route declares either, so both are added.
+    inputs can't fail validation, since it would document a response the operation never sends. A 422 the route
+    declares with problem_response() is kept even then: the route raises it itself, after checking its input on its own.
     """
     unprocessable_content = str(status.HTTP_422_UNPROCESSABLE_CONTENT)
-    if unprocessable_content in responses:
-        if _documents_problem_json(responses[unprocessable_content]):
-            pass
-        elif not inputs_can_fail_validation:
-            del responses[unprocessable_content]
-        else:
-            responses[unprocessable_content] = {
-                "description": "Validation Error",
-                "content": {PROBLEM_JSON_MEDIA_TYPE: {"schema": _schema_ref(ValidationProblemDetails)}},
-            }
+    if unprocessable_content not in responses:
+        return
+    if _documents_problem_json(responses[unprocessable_content]):
+        return
+    if not inputs_can_fail_validation:
+        del responses[unprocessable_content]
+        return
+    responses[unprocessable_content] = {
+        "description": "Validation Error",
+        "content": {PROBLEM_JSON_MEDIA_TYPE: {"schema": _schema_ref(ValidationProblemDetails)}},
+    }
+
+
+def _document_error_responses(responses: dict[str, JsonValue], *, inputs_can_fail_validation: bool) -> None:
+    """Document the problem details an operation can answer with, beyond the responses its route declares.
+
+    Every operation can also fail with a 500, and Kiota wants a `default` catch-all; no route declares either, so both
+    are added.
+    """
+    _document_unprocessable_content(responses, inputs_can_fail_validation=inputs_can_fail_validation)
     _ = responses.setdefault(
         str(status.HTTP_500_INTERNAL_SERVER_ERROR),
         {
