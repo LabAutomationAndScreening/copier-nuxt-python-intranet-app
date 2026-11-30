@@ -13,13 +13,13 @@ from fastapi import FastAPI
 from fastapi import Request
 from fastapi import params
 from fastapi import status
-from fastapi.dependencies.models import Dependant
 from fastapi.dependencies.utils import get_flat_params
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
+from fastapi.routing import RouteContext
 from fastapi.routing import iter_route_contexts
 from pydantic import BaseModel
 from pydantic import Field
@@ -440,19 +440,20 @@ def _document_error_responses(responses: dict[str, JsonValue], *, can_answer_unp
     )
 
 
-def _inputs_cannot_fail_validation(route: APIRoute, *, dependant: Dependant) -> bool:
-    """Whether every value the route validates, including its dependencies' parameters, is valid whatever is sent.
+def _inputs_cannot_fail_validation(route_context: RouteContext) -> bool:
+    """Whether every value a route validates, including its dependencies' parameters, is valid whatever is sent.
 
     A request body can always fail, if only by being malformed JSON. A path parameter is always present once the route
     matches, and validating it as a plain `str` can't fail. A parameter read from elsewhere in the request (the query
     string, a header, a cookie) fails when it is required and left out, so only an optional one validated as `str`
-    or `str | None` can't fail: left out, it takes its default. Any constraint or validator attached through `Annotated` (a length limit, a pattern, an
-    AfterValidator) lands in the field's metadata and can fail, even one that leaves the parameter's OpenAPI schema a
-    plain string, which is why this reads the route rather than the generated schema.
+    or `str | None` can't fail: left out, it takes its default. Any constraint or validator attached through
+    `Annotated` (a length limit, a pattern, an AfterValidator) lands in the field's metadata and can fail, even one
+    that leaves the parameter's OpenAPI schema a plain string, which is why this reads the route's dependant rather
+    than the generated schema.
     """
-    if route.body_field is not None:
+    if route_context.body_field is not None:
         return False
-    for field in get_flat_params(dependant):
+    for field in get_flat_params(route_context.dependant):
         field_info = field.field_info
         if len(field_info.metadata) > 0:
             return False
@@ -491,7 +492,7 @@ def _operations_never_answering_unprocessable_content(app: FastAPI) -> set[Opera
             continue
         if str(status.HTTP_422_UNPROCESSABLE_CONTENT) in route.responses:
             continue
-        if _inputs_cannot_fail_validation(route, dependant=route_context.dependant):
+        if _inputs_cannot_fail_validation(route_context):
             # Starlette's Route allows methods to be None, but APIRoute defaults it to GET
             assert route.methods is not None, f"Expected APIRoute {route.path_format} to have its methods set"
             path_format = route_context.path_format
