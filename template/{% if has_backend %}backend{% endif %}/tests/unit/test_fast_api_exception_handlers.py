@@ -222,6 +222,23 @@ def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_an_opti
     assert _UNPROCESSABLE_CONTENT not in responses
 
 
+def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_a_required_unconstrained_nullable_string_query_parameter__When_openapi_schema_generated__Then_it_documents_its_422_as_validation_problem_details():
+    route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+    @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
+    def required_query(thing_id: str, value: str | None) -> None:
+        pass
+
+    register_exception_handlers(route_app)
+
+    schema = route_app.openapi()
+
+    responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+
+    assert _UNPROCESSABLE_CONTENT in responses
+    assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+
+
 @pytest.mark.parametrize(
     "path_parameter_type",
     [
