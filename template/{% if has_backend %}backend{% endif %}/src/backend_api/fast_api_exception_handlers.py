@@ -11,11 +11,14 @@ from urllib.parse import quote
 import structlog
 from fastapi import FastAPI
 from fastapi import Request
+from fastapi import params
 from fastapi import status
+from fastapi.dependencies.utils import get_flat_params
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from pydantic import BaseModel
 from pydantic import Field
 from pydantic import JsonValue
@@ -421,6 +424,24 @@ def _document_error_responses(responses: dict[str, JsonValue]) -> None:
     )
 
 
+def _inputs_cannot_fail_validation(route: APIRoute) -> bool:
+    for field in get_flat_params(route.dependant):
+        if not isinstance(field.field_info, params.Path):
+            return False
+    return True
+
+
+def _operations_whose_inputs_cannot_fail_validation(app: FastAPI) -> set[tuple[str, str]]:
+    operations: set[tuple[str, str]] = set()
+    for route in app.routes:
+        if not isinstance(route, APIRoute):
+            continue
+        if _inputs_cannot_fail_validation(route):
+            for method in route.methods:
+                operations.add((route.path_format, method.lower()))
+    return operations
+
+
 def custom_openapi(app: FastAPI) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # this wraps FastAPI's get_openapi(), which is annotated as returning dict[str, Any]
     """Modify the OpenAPI schema to be more explicit about the generic errors that any route can throw.
 
@@ -449,8 +470,9 @@ def custom_openapi(app: FastAPI) -> dict[str, Any]:  # pyrefly: ignore[explicit-
     del schemas["HTTPValidationError"]
     del schemas["ValidationError"]
 
+    operations_whose_inputs_cannot_fail_validation = _operations_whose_inputs_cannot_fail_validation(app)
     paths: dict[str, dict[str, dict[str, JsonValue]]] = oas.get("paths", {})
-    for methods in paths.values():
+    for path, methods in paths.items():
         for method, op in list(methods.items()):
             if method not in ("get", "put", "post", "delete", "options", "head", "patch", "trace"):
                 continue  # pragma: no cover # Most schemas we create will only have those types of methods, so this line will never be hit.  But there are others that are possible (it seems), such as summary/description/servers
@@ -459,6 +481,9 @@ def custom_openapi(app: FastAPI) -> dict[str, Any]:  # pyrefly: ignore[explicit-
             )
             responses = op["responses"]
             assert isinstance(responses, dict), f"Expected the responses object to be a dict, got {type(responses)}"
+            if (path, method) in operations_whose_inputs_cannot_fail_validation:
+                if str(status.HTTP_422_UNPROCESSABLE_CONTENT) in responses:
+                    del responses[str(status.HTTP_422_UNPROCESSABLE_CONTENT)]
             _document_error_responses(responses)
 
     collapse_nullable_anyof(oas)

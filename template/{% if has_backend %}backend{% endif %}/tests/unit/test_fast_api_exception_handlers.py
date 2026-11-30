@@ -25,6 +25,7 @@ from fastapi import FastAPI
 from fastapi import HTTPException
 from fastapi import status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
 from fastapi.testclient import TestClient
 from pydantic import Field
 from pytest_mock import MockerFixture
@@ -174,6 +175,32 @@ def test_Given_a_route_declaring_a_422_with_no_content__When_openapi_schema_gene
     assert unprocessable_content["content"] == {
         PROBLEM_JSON_MEDIA_TYPE: {"schema": {"$ref": f"#/components/schemas/{ValidationProblemDetails.__name__}"}}
     }
+
+
+# Arbitrary in every respect: any path with a single parameter, and any method (the tests use GET), works.
+_ROUTE_WITH_ONE_PATH_PARAMETER = "/things/{thing_id}"
+
+
+def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter__When_openapi_schema_generated__Then_it_documents_no_422():
+    route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+    @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
+    def unconstrained(thing_id: str) -> None:
+        pass
+
+    register_exception_handlers(route_app)
+    responses_fastapi_generates = get_openapi(
+        title=route_app.title, version=route_app.version, routes=route_app.routes
+    )["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+
+    schema = route_app.openapi()
+
+    responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+
+    assert str(status.HTTP_422_UNPROCESSABLE_CONTENT) in responses_fastapi_generates
+    assert str(status.HTTP_500_INTERNAL_SERVER_ERROR) in responses
+    assert "default" in responses
+    assert str(status.HTTP_422_UNPROCESSABLE_CONTENT) not in responses
 
 
 class TestGivenARouteTakingAJsonBody:
