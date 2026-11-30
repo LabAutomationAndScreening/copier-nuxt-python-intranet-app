@@ -809,6 +809,7 @@ def test_Given_the_validation_problem_details_schema_example__When_its_request_i
     (documented_example,) = app.openapi()["components"]["schemas"][ValidationProblemDetails.__name__]["examples"]
     documented = ValidationProblemDetails.model_validate(documented_example)
     (documented_issue,) = documented.errors
+    assert documented_issue.parameter is not None
     client = TestClient(app, raise_server_exceptions=False)
 
     # the example describes a query parameter that isn't a boolean, which a random string never is
