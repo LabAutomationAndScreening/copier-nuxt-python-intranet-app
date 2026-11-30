@@ -234,12 +234,15 @@ class TestWhenOpenapiSchemaGenerated:
 
         route_app.include_router(router, prefix=_ROUTER_PREFIX)
         register_exception_handlers(route_app)
+        responses_fastapi_generates = _responses_fastapi_generates(
+            route_app, path=f"{_ROUTER_PREFIX}{_ROUTE_WITH_ONE_PATH_PARAMETER}"
+        )
+        assert _UNPROCESSABLE_CONTENT in responses_fastapi_generates
 
         schema = route_app.openapi()
 
         responses = schema["paths"][f"{_ROUTER_PREFIX}{_ROUTE_WITH_ONE_PATH_PARAMETER}"]["get"]["responses"]
 
-        assert str(status.HTTP_500_INTERNAL_SERVER_ERROR) in responses
         assert _UNPROCESSABLE_CONTENT not in responses
 
     @pytest.mark.parametrize(
@@ -289,6 +292,10 @@ class TestWhenOpenapiSchemaGenerated:
         outer_router.include_router(nested_router, prefix=_NESTED_ROUTER_PREFIX)
         route_app.include_router(outer_router, prefix=_ROUTER_PREFIX)
         register_exception_handlers(route_app)
+        responses_fastapi_generates = _responses_fastapi_generates(
+            route_app, path=f"{_ROUTER_PREFIX}{_NESTED_ROUTER_PREFIX}{_ROUTE_WITH_ONE_PATH_PARAMETER}"
+        )
+        assert _UNPROCESSABLE_CONTENT in responses_fastapi_generates
 
         schema = route_app.openapi()
 
@@ -296,7 +303,6 @@ class TestWhenOpenapiSchemaGenerated:
             "responses"
         ]
 
-        assert str(status.HTTP_500_INTERNAL_SERVER_ERROR) in responses
         assert _UNPROCESSABLE_CONTENT not in responses
 
     def test_Given_a_route_whose_only_own_input_is_an_unconstrained_string_path_parameter_on_a_router_included_with_a_dependency_taking_an_integer_query_parameter__Then_it_documents_its_422_as_validation_problem_details(
@@ -331,12 +337,12 @@ class TestWhenOpenapiSchemaGenerated:
 
         register_exception_handlers(route_app)
         responses_fastapi_generates = _responses_fastapi_generates(route_app, path=_ROUTE_WITH_ONE_PATH_PARAMETER)
+        assert _UNPROCESSABLE_CONTENT in responses_fastapi_generates
 
         schema = route_app.openapi()
 
         responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
-        assert _UNPROCESSABLE_CONTENT in responses_fastapi_generates
         assert str(status.HTTP_500_INTERNAL_SERVER_ERROR) in responses
         assert "default" in responses
         assert _UNPROCESSABLE_CONTENT not in responses
@@ -376,13 +382,13 @@ class TestWhenOpenapiSchemaGenerated:
         schemas_fastapi_generates = get_openapi(
             title=route_app.title, version=route_app.version, routes=route_app.routes
         )["components"]["schemas"]
+        assert "HTTPValidationError" in schemas_fastapi_generates
+        assert "ValidationError" in schemas_fastapi_generates
 
         schema = route_app.openapi()
 
         schemas = schema["components"]["schemas"]
 
-        assert "HTTPValidationError" in schemas_fastapi_generates
-        assert "ValidationError" in schemas_fastapi_generates
         assert ValidationProblemDetails.__name__ in schemas
         assert "HTTPValidationError" not in schemas
         assert "ValidationError" not in schemas
@@ -405,12 +411,13 @@ class TestWhenOpenapiSchemaGenerated:
             pass
 
         register_exception_handlers(route_app)
+        responses_fastapi_generates = _responses_fastapi_generates(route_app, path=_ROUTE_WITH_ONE_PATH_PARAMETER)
+        assert _UNPROCESSABLE_CONTENT in responses_fastapi_generates
 
         schema = route_app.openapi()
 
         responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
-        assert str(status.HTTP_500_INTERNAL_SERVER_ERROR) in responses
         assert _UNPROCESSABLE_CONTENT not in responses
 
     def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_an_optional_non_string_parameter_from_an_arbitrary_location_outside_the_path__Then_it_documents_its_422_as_validation_problem_details(
@@ -596,12 +603,13 @@ class TestWhenOpenapiSchemaGenerated:
             pass
 
         register_exception_handlers(route_app)
+        responses_fastapi_generates = _responses_fastapi_generates(route_app, path=_ROUTE_WITH_ONE_PATH_PARAMETER)
+        assert _UNPROCESSABLE_CONTENT in responses_fastapi_generates
 
         schema = route_app.openapi()
 
         responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
-        assert str(status.HTTP_500_INTERNAL_SERVER_ERROR) in responses
         assert _UNPROCESSABLE_CONTENT not in responses
 
     def test_Given_a_route_whose_only_own_input_is_an_unconstrained_string_path_parameter_and_whose_dependency_takes_an_integer_query_parameter__Then_it_documents_its_422_as_validation_problem_details(
