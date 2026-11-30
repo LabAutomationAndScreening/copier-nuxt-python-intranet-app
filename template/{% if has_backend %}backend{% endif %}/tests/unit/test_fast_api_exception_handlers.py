@@ -342,6 +342,27 @@ class TestWhenOpenapiSchemaGenerated:
         assert _UNPROCESSABLE_CONTENT in responses
         assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
 
+    def test_Given_a_route_whose_only_own_input_is_an_unconstrained_string_path_parameter_and_whose_dependency_takes_only_an_optional_unconstrained_string_query_parameter__Then_it_documents_no_422(
+        self,
+    ):
+        route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+        def dependency(value: str | None = None) -> None:
+            pass
+
+        @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER, dependencies=[Depends(dependency)])
+        def with_dependency(thing_id: str) -> None:
+            pass
+
+        register_exception_handlers(route_app)
+
+        schema = route_app.openapi()
+
+        responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+
+        assert str(status.HTTP_500_INTERNAL_SERVER_ERROR) in responses
+        assert _UNPROCESSABLE_CONTENT not in responses
+
     def test_Given_a_route_whose_only_own_input_is_an_unconstrained_string_path_parameter_and_whose_dependency_takes_an_integer_query_parameter__Then_it_documents_its_422_as_validation_problem_details(
         self,
     ):
