@@ -27,9 +27,11 @@ from fastapi.routing import APIRoute
 from fastapi.routing import RouteContext
 from fastapi.routing import iter_route_contexts
 from pydantic import BaseModel
+from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import JsonValue
 from pydantic.fields import FieldInfo
+from pydantic.json_schema import JsonDict
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import ErrorDetails
 from starlette.convertors import StringConvertor
@@ -56,6 +58,8 @@ _HTTP_STATUS_SCHEMA: dict[str, JsonValue] = {
 
 PROBLEM_JSON_MEDIA_TYPE = "application/problem+json"
 EXAMPLE_TRACE_ID = "0193b5e2-4c1f-7a8d-9e3b-2f6c8d1a5b74"
+# The request the schema's examples describe is to the health check, the one route every app has.
+_EXAMPLE_INSTANCE = "/api/healthcheck"
 TRACE_ID_LOG_FIELD = "trace_id"
 
 
@@ -83,7 +87,7 @@ class ProblemDetails(CamelCaseModel):
         description="A human-readable explanation specific to this occurrence of the problem.",
     )
     instance: str = Field(
-        examples=["/api/healthcheck"],
+        examples=[_EXAMPLE_INSTANCE],
         description="The path of the request that met this problem, without its query string.",
     )
     error_type: str = Field(examples=["ValueError"], description="The internal exception class name.")
@@ -147,8 +151,36 @@ class ValidationIssue(CamelCaseModel):
     )
 
 
+def _add_validation_problem_example(schema: JsonDict) -> None:
+    """Give the schema an example of what the validation handler sends, built the way the handler builds it.
+
+    The example sits on the schema rather than on each operation's 422, so it describes the type without claiming every
+    route can fail the way it shows; Swagger still builds each operation's 422 sample from it, instead of from
+    ProblemDetails' field examples, which describe a 500.
+    """
+    issues = [
+        ValidationIssue(
+            detail=_EXAMPLE_ISSUE_DETAIL,
+            code=_EXAMPLE_ISSUE_CODE,
+            parameter=_EXAMPLE_ISSUE_PARAMETER,
+            location=_EXAMPLE_ISSUE_LOCATION,
+        )
+    ]
+    problem = ProblemDetails(
+        title=VALIDATION_PROBLEM_TITLE,
+        status=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail=_validation_summary(issues),
+        instance=_EXAMPLE_INSTANCE,
+        error_type=RequestValidationError.__name__,
+        trace_id=EXAMPLE_TRACE_ID,
+    )
+    schema["examples"] = [_with_validation_issues(problem, issues).model_dump(mode="json", by_alias=True)]
+
+
 class ValidationProblemDetails(ProblemDetails):
     """RFC 9457 problem details for a request that failed validation, listing each invalid value."""
+
+    model_config = ConfigDict(json_schema_extra=_add_validation_problem_example)
 
     errors: list[ValidationIssue] = Field(
         description=(
@@ -408,11 +440,6 @@ class ExceptionHandler:
         return self._json_response(problem)
 
 
-type PathTemplate = str
-type LowercaseHttpMethod = str
-type OperationKey = tuple[PathTemplate, LowercaseHttpMethod]
-
-
 _COMPONENT_REF_TEMPLATE = "#/components/schemas/{model}"
 
 
@@ -449,36 +476,13 @@ def _documents_problem_json(response: dict[str, JsonValue]) -> bool:
     return False
 
 
-def _validation_problem_example(*, instance: str) -> dict[str, JsonValue]:
-    issues = [
-        ValidationIssue(
-            detail=_EXAMPLE_ISSUE_DETAIL,
-            code=_EXAMPLE_ISSUE_CODE,
-            parameter=_EXAMPLE_ISSUE_PARAMETER,
-            location=_EXAMPLE_ISSUE_LOCATION,
-        )
-    ]
-    problem = ProblemDetails(
-        title=VALIDATION_PROBLEM_TITLE,
-        status=status.HTTP_422_UNPROCESSABLE_CONTENT,
-        detail=_validation_summary(issues),
-        instance=instance,
-        error_type=RequestValidationError.__name__,
-        trace_id=EXAMPLE_TRACE_ID,
-    )
-    return _with_validation_issues(problem, issues).model_dump(mode="json", by_alias=True)
-
-
-def _document_unprocessable_content(
-    responses: dict[str, JsonValue], *, path: PathTemplate, can_answer_unprocessable_content: bool
-) -> None:
+def _document_unprocessable_content(responses: dict[str, JsonValue], *, can_answer_unprocessable_content: bool) -> None:
     """Document the 422 an operation can answer with, or drop the one FastAPI generated for an operation that can't.
 
     FastAPI adds a 422 to every operation that validates its input, unless the route declares its own. Kept, the 422's
-    content is replaced with the ValidationProblemDetails the validation handler actually sends, with an example of
-    one, since without it Swagger would build a sample from ProblemDetails' field examples, which describe a 500. The
-    rest of a 422 the route declares (its description, say) stays as declared; a 422 the route declares with
-    problem_response() already documents problem details, with its own description and examples, so it stays as is.
+    content is replaced with the ValidationProblemDetails the validation handler actually sends, while the rest of a
+    422 the route declares (its description, say) stays as declared; a 422 the route declares with problem_response()
+    already documents problem details, with its own description and examples, so it stays as is.
     """
     unprocessable_content = str(status.HTTP_422_UNPROCESSABLE_CONTENT)
     if unprocessable_content not in responses:
@@ -490,25 +494,16 @@ def _document_unprocessable_content(
     assert isinstance(response, dict), f"Expected the response object to be a dict, got {type(response)}"
     if _documents_problem_json(response):
         return
-    response["content"] = {
-        PROBLEM_JSON_MEDIA_TYPE: {
-            "schema": _schema_ref(ValidationProblemDetails),
-            "example": _validation_problem_example(instance=path),
-        }
-    }
+    response["content"] = {PROBLEM_JSON_MEDIA_TYPE: {"schema": _schema_ref(ValidationProblemDetails)}}
 
 
-def _document_error_responses(
-    responses: dict[str, JsonValue], *, path: PathTemplate, can_answer_unprocessable_content: bool
-) -> None:
+def _document_error_responses(responses: dict[str, JsonValue], *, can_answer_unprocessable_content: bool) -> None:
     """Document the problem details an operation can answer with, beyond the responses its route declares.
 
     Every operation can also fail with a 500, and Kiota wants a `default` catch-all; no route declares either, so both
     are added.
     """
-    _document_unprocessable_content(
-        responses, path=path, can_answer_unprocessable_content=can_answer_unprocessable_content
-    )
+    _document_unprocessable_content(responses, can_answer_unprocessable_content=can_answer_unprocessable_content)
     _ = responses.setdefault(
         str(status.HTTP_500_INTERNAL_SERVER_ERROR),
         {
@@ -628,6 +623,11 @@ def _inputs_cannot_fail_validation(route_context: RouteContext) -> bool:
     return True
 
 
+type PathTemplate = str
+type LowercaseHttpMethod = str
+type OperationKey = tuple[PathTemplate, LowercaseHttpMethod]
+
+
 def _operations_never_answering_unprocessable_content(app: FastAPI) -> set[OperationKey]:
     """Find the operations whose 422 FastAPI generated, but whose inputs can never fail validation.
 
@@ -704,7 +704,6 @@ def custom_openapi(app: FastAPI) -> dict[str, Any]:  # pyrefly: ignore[explicit-
             assert isinstance(responses, dict), f"Expected the responses object to be a dict, got {type(responses)}"
             _document_error_responses(
                 responses,
-                path=path,
                 can_answer_unprocessable_content=(path, method) not in operations_never_answering_unprocessable_content,
             )
 

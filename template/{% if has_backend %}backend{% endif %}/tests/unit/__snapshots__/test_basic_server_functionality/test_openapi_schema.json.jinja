@@ -44,23 +44,6 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ValidationProblemDetails"
-                },
-                "example": {
-                  "type": "about:blank",
-                  "title": "Validation Error",
-                  "status": 422,
-                  "detail": "prependV: Input should be a valid boolean, unable to interpret input",
-                  "instance": "/api/healthcheck",
-                  "errorType": "RequestValidationError",
-                  "traceId": "0193b5e2-4c1f-7a8d-9e3b-2f6c8d1a5b74",
-                  "errors": [
-                    {
-                      "detail": "Input should be a valid boolean, unable to interpret input",
-                      "code": "bool_parsing",
-                      "parameter": "prependV",
-                      "in": "query"
-                    }
-                  ]
                 }
               }
             }
@@ -449,6 +432,25 @@
       },
       "ValidationProblemDetails": {
         "description": "RFC 9457 problem details for a request that failed validation, listing each invalid value.",
+        "examples": [
+          {
+            "detail": "prependV: Input should be a valid boolean, unable to interpret input",
+            "errorType": "RequestValidationError",
+            "errors": [
+              {
+                "code": "bool_parsing",
+                "detail": "Input should be a valid boolean, unable to interpret input",
+                "in": "query",
+                "parameter": "prependV"
+              }
+            ],
+            "instance": "/api/healthcheck",
+            "status": 422,
+            "title": "Validation Error",
+            "traceId": "0193b5e2-4c1f-7a8d-9e3b-2f6c8d1a5b74",
+            "type": "about:blank"
+          }
+        ],
         "properties": {
           "type": {
             "default": "about:blank",

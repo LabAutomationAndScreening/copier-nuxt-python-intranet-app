@@ -168,7 +168,9 @@ _NESTED_ROUTER_PREFIX = "/nested"
 
 
 class TestWhenOpenapiSchemaGenerated:
-    def test_Then_a_route_with_parameters_documents_its_422_as_validation_problem_details(self):
+    def test_Then_a_route_with_parameters_documents_its_422_as_validation_problem_details_leaving_the_example_to_that_schema(
+        self,
+    ):
         app.openapi_schema = None  # reset the cache other tests populate
 
         schema = app.openapi()
@@ -177,6 +179,7 @@ class TestWhenOpenapiSchemaGenerated:
         schemas = schema["components"]["schemas"]
 
         assert _problem_json_schema(responses[_UNPROCESSABLE_CONTENT]) == _VALIDATION_PROBLEM_DETAILS_SCHEMA
+        assert "example" not in responses[_UNPROCESSABLE_CONTENT]["content"][PROBLEM_JSON_MEDIA_TYPE]
         assert ValidationProblemDetails.__name__ in schemas
 
     def test_Given_a_route_documenting_its_own_422__Then_its_description_and_examples_are_kept(self):
@@ -801,20 +804,19 @@ def test_Given_a_route_documenting_a_problem_by_named_examples__When_the_route_r
     assert sent.model_dump(exclude={"trace_id"}) == documented.model_dump(exclude={"trace_id"})
 
 
-def test_Given_a_route_leaving_its_422_to_fastapi__When_it_is_sent_an_invalid_parameter__Then_the_response_body_is_the_documented_example_apart_from_its_trace_id():
+def test_Given_the_validation_problem_details_schema_example__When_its_request_is_sent__Then_the_response_body_is_the_example_apart_from_its_trace_id():
     app.openapi_schema = None  # reset the cache other tests populate
+    (documented_example,) = app.openapi()["components"]["schemas"][ValidationProblemDetails.__name__]["examples"]
+    documented = ValidationProblemDetails.model_validate(documented_example)
+    (documented_issue,) = documented.errors
     client = TestClient(app, raise_server_exceptions=False)
 
-    response = client.request(
-        _ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE, params={_ARBITRARY_ROUTE_BOOLEAN_QUERY_PARAMETER: str(uuid4())}
-    )
+    # the example describes a query parameter that isn't a boolean, which a random string never is
+    response = client.get(documented.instance, params={documented_issue.parameter: str(uuid4())})
 
-    documented_example = app.openapi()["paths"][_ARBITRARY_ROUTE][_ARBITRARY_ROUTE_METHOD.lower()]["responses"][
-        _UNPROCESSABLE_CONTENT
-    ]["content"][PROBLEM_JSON_MEDIA_TYPE]["example"]
     sent = ValidationProblemDetails.model_validate(response.json())
-    documented = ValidationProblemDetails.model_validate(documented_example)
 
+    assert documented_issue.location == ParameterLocation.QUERY
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     assert set(response.json()) == set(documented_example)
     assert sent.model_dump(exclude={"trace_id"}) == documented.model_dump(exclude={"trace_id"})
