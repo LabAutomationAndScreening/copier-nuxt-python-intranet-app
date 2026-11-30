@@ -488,7 +488,7 @@ def _operations_never_answering_unprocessable_content(app: FastAPI) -> set[Opera
         route = route_context.original_route
         if not isinstance(route, APIRoute):
             continue
-        if status.HTTP_422_UNPROCESSABLE_CONTENT in route.responses:
+        if status.HTTP_422_UNPROCESSABLE_CONTENT in route_context.responses:
             continue
         if str(status.HTTP_422_UNPROCESSABLE_CONTENT) in route.responses:
             continue
