@@ -459,6 +459,8 @@ def _inputs_cannot_fail_validation(route: APIRoute) -> bool:
                 return False
         elif field_info.is_required():
             return False
+        elif field_info.annotation is str:
+            continue
         elif field_info.annotation != str | None:
             return False
     return True
