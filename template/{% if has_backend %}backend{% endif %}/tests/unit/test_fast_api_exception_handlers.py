@@ -708,9 +708,9 @@ class TestWhenOpenapiSchemaGenerated:
         assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
 
 
-# Arbitrary in every respect: any path, and any method (the test uses GET), works for a route that documents a problem
-# and raises it.
+# Arbitrary in every respect: any path and any method work for a route that documents a problem and raises it.
 _DOCUMENTED_PROBLEM_ROUTE = "/widgets"
+_DOCUMENTED_PROBLEM_ROUTE_METHOD = "GET"
 
 
 def _app_with_a_route_raising_a_problem_it_documents(
@@ -718,8 +718,9 @@ def _app_with_a_route_raising_a_problem_it_documents(
 ) -> FastAPI:
     documented_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
-    @documented_app.get(
+    @documented_app.api_route(
         _DOCUMENTED_PROBLEM_ROUTE,
+        methods=[_DOCUMENTED_PROBLEM_ROUTE_METHOD],
         responses=problem_response(status_code, description, instance=_DOCUMENTED_PROBLEM_ROUTE, examples=examples),
     )
     def raise_the_documented_problem() -> None:
@@ -754,11 +755,11 @@ def test_Given_a_route_documenting_a_problem__When_the_route_raises_it__Then_the
     )
     client = TestClient(documented_app, raise_server_exceptions=False)
 
-    response = client.get(_DOCUMENTED_PROBLEM_ROUTE)
+    response = client.request(_DOCUMENTED_PROBLEM_ROUTE_METHOD, _DOCUMENTED_PROBLEM_ROUTE)
 
-    documented_example = documented_app.openapi()["paths"][_DOCUMENTED_PROBLEM_ROUTE]["get"]["responses"][
-        str(status_code)
-    ]["content"][PROBLEM_JSON_MEDIA_TYPE]["example"]
+    documented_example = documented_app.openapi()["paths"][_DOCUMENTED_PROBLEM_ROUTE][
+        _DOCUMENTED_PROBLEM_ROUTE_METHOD.lower()
+    ]["responses"][str(status_code)]["content"][PROBLEM_JSON_MEDIA_TYPE]["example"]
     sent = problem_model.model_validate(response.json())
     documented = problem_model.model_validate(documented_example)
 
@@ -779,11 +780,11 @@ def test_Given_a_route_documenting_a_problem_by_named_examples__When_the_route_r
     )
     client = TestClient(documented_app, raise_server_exceptions=False)
 
-    response = client.get(_DOCUMENTED_PROBLEM_ROUTE)
+    response = client.request(_DOCUMENTED_PROBLEM_ROUTE_METHOD, _DOCUMENTED_PROBLEM_ROUTE)
 
-    documented_example = documented_app.openapi()["paths"][_DOCUMENTED_PROBLEM_ROUTE]["get"]["responses"][
-        str(status_code)
-    ]["content"][PROBLEM_JSON_MEDIA_TYPE]["examples"][example_name]["value"]
+    documented_example = documented_app.openapi()["paths"][_DOCUMENTED_PROBLEM_ROUTE][
+        _DOCUMENTED_PROBLEM_ROUTE_METHOD.lower()
+    ]["responses"][str(status_code)]["content"][PROBLEM_JSON_MEDIA_TYPE]["examples"][example_name]["value"]
     sent = ProblemDetails.model_validate(response.json())
     documented = ProblemDetails.model_validate(documented_example)
 
