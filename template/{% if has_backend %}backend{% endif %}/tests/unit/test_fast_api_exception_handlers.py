@@ -179,6 +179,38 @@ def test_Given_a_route_declaring_a_422_with_no_content__When_openapi_schema_gene
     }
 
 
+# The path is arbitrary: any route that documents a problem and raises it works.
+_DOCUMENTED_PROBLEM_ROUTE = "/widgets"
+
+
+def test_Given_a_route_documenting_a_problem__When_the_route_raises_it__Then_the_response_body_is_the_documented_example_apart_from_its_trace_id():
+    status_code = _random_error_status_code()
+    description = str(uuid4())
+    documented_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+    @documented_app.get(
+        _DOCUMENTED_PROBLEM_ROUTE,
+        responses=problem_response(status_code, description, instance=_DOCUMENTED_PROBLEM_ROUTE),
+    )
+    def raise_the_documented_problem() -> None:
+        raise HTTPException(status_code=status_code, detail=description)
+
+    register_exception_handlers(documented_app)
+    client = TestClient(documented_app, raise_server_exceptions=False)
+
+    response = client.get(_DOCUMENTED_PROBLEM_ROUTE)
+
+    sent = ProblemDetails.model_validate(response.json())
+    documented = ProblemDetails.model_validate(
+        documented_app.openapi()["paths"][_DOCUMENTED_PROBLEM_ROUTE]["get"]["responses"][str(status_code)]["content"][
+            PROBLEM_JSON_MEDIA_TYPE
+        ]["example"]
+    )
+
+    assert response.status_code == status_code
+    assert sent.model_dump(exclude={"trace_id"}) == documented.model_dump(exclude={"trace_id"})
+
+
 class TestGivenARouteTakingAJsonBody:
     @pytest.fixture(autouse=True)
     def _setup(self):
