@@ -477,6 +477,9 @@ def _operations_never_answering_unprocessable_content(app: FastAPI) -> set[Opera
 
     A route that declares its own 422 is left out even when its inputs can't fail: it raises that 422 itself, after
     checking its input on its own.
+
+    `app.routes` holds a single entry for each router passed to include_router(), so the routes are read through
+    iter_route_contexts(), which expands each router into its routes with their prefixed paths, as get_openapi() does.
     """
     operations: set[OperationKey] = set()
     for route_context in iter_route_contexts(app.routes):
