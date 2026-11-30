@@ -210,6 +210,31 @@ class TestWhenOpenapiSchemaGenerated:
         assert "default" in responses
         assert _UNPROCESSABLE_CONTENT not in responses
 
+    def test_Given_an_app_whose_only_route_takes_only_an_unconstrained_string_path_parameter__Then_its_components_hold_neither_of_the_validation_schemas_fastapi_generates(
+        self,
+    ):
+        route_app = FastAPI()
+        route_app.add_middleware(CORSMiddleware, allow_origins=["*"])
+
+        @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
+        def unconstrained(thing_id: str) -> None:
+            pass
+
+        register_exception_handlers(route_app)
+        schemas_fastapi_generates = get_openapi(
+            title=route_app.title, version=route_app.version, routes=route_app.routes
+        )["components"]["schemas"]
+
+        schema = route_app.openapi()
+
+        schemas = schema["components"]["schemas"]
+
+        assert "HTTPValidationError" in schemas_fastapi_generates
+        assert "ValidationError" in schemas_fastapi_generates
+        assert ValidationProblemDetails.__name__ in schemas
+        assert "HTTPValidationError" not in schemas
+        assert "ValidationError" not in schemas
+
     @pytest.mark.parametrize(
         ("parameter_type", "parameter_default"),
         [
