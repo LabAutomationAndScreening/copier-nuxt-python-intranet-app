@@ -431,10 +431,11 @@ def _inputs_cannot_fail_validation(route: APIRoute) -> bool:
     """Whether every value the route validates, including its dependencies' parameters, is valid whatever is sent.
 
     A request body can always fail, if only by being malformed JSON. A path parameter is always present once the route
-    matches, and validating it as a plain `str` can't fail. An optional parameter read from elsewhere in the request
-    (the query string, a header, a cookie) is validated as `str | None`, which can't fail either. Any constraint or validator attached through `Annotated`
-    (a length limit, a pattern, an AfterValidator) lands in the field's metadata and can fail, even one that leaves
-    the parameter's OpenAPI schema a plain string, which is why this reads the route rather than the generated schema.
+    matches, and validating it as a plain `str` can't fail. A parameter read from elsewhere in the request (the query
+    string, a header, a cookie) fails when it is required and left out, so only an optional one validated as
+    `str | None` can't fail. Any constraint or validator attached through `Annotated` (a length limit, a pattern, an
+    AfterValidator) lands in the field's metadata and can fail, even one that leaves the parameter's OpenAPI schema a
+    plain string, which is why this reads the route rather than the generated schema.
     """
     if route.body_field is not None:
         return False
