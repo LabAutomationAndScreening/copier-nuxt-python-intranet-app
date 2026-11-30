@@ -1,6 +1,7 @@
 import json
 import random
 from collections.abc import Callable
+from collections.abc import Mapping
 from http import HTTPStatus
 from typing import NoReturn
 from uuid import uuid4
@@ -174,6 +175,22 @@ def test_Given_a_route_declaring_a_422_with_no_content__When_openapi_schema_gene
 _DOCUMENTED_PROBLEM_ROUTE = "/widgets"
 
 
+def _app_with_a_route_raising_a_problem_it_documents(
+    *, status_code: int, description: str, raised_detail: str, examples: Mapping[str, ProblemExample] | None = None
+) -> FastAPI:
+    documented_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+    @documented_app.get(
+        _DOCUMENTED_PROBLEM_ROUTE,
+        responses=problem_response(status_code, description, instance=_DOCUMENTED_PROBLEM_ROUTE, examples=examples),
+    )
+    def raise_the_documented_problem() -> None:
+        raise HTTPException(status_code=status_code, detail=raised_detail)
+
+    register_exception_handlers(documented_app)
+    return documented_app
+
+
 @pytest.mark.parametrize(
     ("status_code", "problem_model"),
     [
@@ -194,16 +211,9 @@ def test_Given_a_route_documenting_a_problem__When_the_route_raises_it__Then_the
     status_code: int, problem_model: type[ProblemDetails]
 ):
     description = str(uuid4())
-    documented_app = _app_with_a_route_leaving_its_422_to_fastapi()
-
-    @documented_app.get(
-        _DOCUMENTED_PROBLEM_ROUTE,
-        responses=problem_response(status_code, description, instance=_DOCUMENTED_PROBLEM_ROUTE),
+    documented_app = _app_with_a_route_raising_a_problem_it_documents(
+        status_code=status_code, description=description, raised_detail=description
     )
-    def raise_the_documented_problem() -> None:
-        raise HTTPException(status_code=status_code, detail=description)
-
-    register_exception_handlers(documented_app)
     client = TestClient(documented_app, raise_server_exceptions=False)
 
     response = client.get(_DOCUMENTED_PROBLEM_ROUTE)
@@ -223,18 +233,12 @@ def test_Given_a_route_documenting_a_problem_by_named_examples__When_the_route_r
     status_code = random_error_status_code_http_status_names()
     example_name = str(uuid4())
     example = ProblemExample(summary=str(uuid4()), detail=str(uuid4()))
-    documented_app = _app_with_a_route_leaving_its_422_to_fastapi()
-
-    @documented_app.get(
-        _DOCUMENTED_PROBLEM_ROUTE,
-        responses=problem_response(
-            status_code, str(uuid4()), instance=_DOCUMENTED_PROBLEM_ROUTE, examples={example_name: example}
-        ),
+    documented_app = _app_with_a_route_raising_a_problem_it_documents(
+        status_code=status_code,
+        description=str(uuid4()),
+        raised_detail=example.detail,
+        examples={example_name: example},
     )
-    def raise_the_documented_problem() -> None:
-        raise HTTPException(status_code=status_code, detail=example.detail)
-
-    register_exception_handlers(documented_app)
     client = TestClient(documented_app, raise_server_exceptions=False)
 
     response = client.get(_DOCUMENTED_PROBLEM_ROUTE)
