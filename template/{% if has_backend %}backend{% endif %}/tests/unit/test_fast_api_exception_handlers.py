@@ -157,6 +157,10 @@ class _ParametersWithNoRules(CamelCaseModel):
     value: str | None = None
 
 
+class _NoParametersForbiddingExtraKeys(CamelCaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
 # Arbitrary in every respect: any prefixes work.
 _ROUTER_PREFIX = "/router"
 _NESTED_ROUTER_PREFIX = "/nested"
@@ -444,10 +448,11 @@ class TestWhenOpenapiSchemaGenerated:
         "parameter_model",
         [
             pytest.param(_ParametersForbiddingExtraKeys, id="model-rejecting-keys-its-fields-do-not-name"),
-            pytest.param(_ParametersWithNoRules, id="model-whose-fields-alone-cannot-fail"),
+            pytest.param(_ParametersWithNoRules, id="model-with-no-rules"),
+            pytest.param(_NoParametersForbiddingExtraKeys, id="model-with-no-fields-rejecting-every-key"),
         ],
     )
-    def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_a_parameter_model_of_only_an_optional_unconstrained_string_from_an_arbitrary_location_outside_the_path__Then_it_documents_its_422_as_validation_problem_details(
+    def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_a_parameter_model_whose_fields_alone_cannot_fail_from_an_arbitrary_location_outside_the_path__Then_it_documents_its_422_as_validation_problem_details(
         self, parameter_model: type[CamelCaseModel]
     ):
         location = random.choice((Query, Header, Cookie))

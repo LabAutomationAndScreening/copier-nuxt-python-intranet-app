@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi import Request
 from fastapi import params
 from fastapi import status
+from fastapi.dependencies.models import Dependant
 from fastapi.dependencies.utils import get_flat_params
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -24,6 +25,7 @@ from fastapi.routing import iter_route_contexts
 from pydantic import BaseModel
 from pydantic import Field
 from pydantic import JsonValue
+from pydantic.fields import FieldInfo
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import ErrorDetails
 from starlette.convertors import StringConvertor
@@ -455,7 +457,7 @@ def _path_parameter_cannot_fail(field_info: params.Path, *, convertor: object) -
     return False
 
 
-def _parameter_outside_the_path_cannot_fail(field_info: params.Param) -> bool:
+def _parameter_outside_the_path_cannot_fail(field_info: FieldInfo) -> bool:
     """Whether a parameter read from the query string, a header or a cookie is valid whatever is sent.
 
     It fails when it is required and left out, so only an optional one validated as `str` or `str | None` can't fail:
@@ -470,6 +472,25 @@ def _parameter_outside_the_path_cannot_fail(field_info: params.Param) -> bool:
     return False
 
 
+def _takes_a_parameter_model(dependant: Dependant) -> bool:
+    """Whether a route or any of its dependencies reads a query, header or cookie parameter model.
+
+    This reads each dependant's own parameters, before get_flat_params() swaps a model for its fields: a model with no
+    fields leaves nothing behind once swapped.
+    """
+    dependants = [dependant]
+    while len(dependants) > 0:
+        current = dependants.pop()
+        for field in [*current.query_params, *current.header_params, *current.cookie_params]:
+            annotation = field.field_info.annotation
+            if not isinstance(annotation, type):
+                continue
+            if issubclass(annotation, BaseModel):
+                return True
+        dependants.extend(current.dependencies)
+    return False
+
+
 def _inputs_cannot_fail_validation(route_context: RouteContext) -> bool:
     """Whether every value a route validates, including its dependencies' parameters, is valid whatever is sent.
 
@@ -481,9 +502,7 @@ def _inputs_cannot_fail_validation(route_context: RouteContext) -> bool:
 
     A parameter model (`Annotated[Filters, Query()]`) keeps the 422 whatever its fields: when it is a location's only
     parameter, get_flat_params() swaps it for the model's own fields, which drops the model-level rules that can reject
-    input its fields don't show (`extra="forbid"`, a model validator). Those fields come from the model, so their
-    field info is pydantic's own rather than one of FastAPI's parameter classes, which is how they are spotted. When
-    the model isn't flattened, its field is typed as the model, which no plain-string check accepts.
+    input its fields don't show (`extra="forbid"`, a model validator), so models are looked for before that swap.
     TODO: a model of only optional plain-string fields with no model-level rules can't fail either, yet keeps its 422.
     Telling it apart means checking every rule a model can carry, so keeping the 422 for every model is the
     conservative choice until such a model is common enough to be worth that.
@@ -493,11 +512,11 @@ def _inputs_cannot_fail_validation(route_context: RouteContext) -> bool:
     path = route_context.path
     assert path is not None, f"Expected APIRoute {route_context.name} to have a path"
     _, _, path_convertors = compile_path(path)
+    if _takes_a_parameter_model(route_context.dependant):
+        return False
     for field in get_flat_params(route_context.dependant):
         field_info = field.field_info
         if len(field_info.metadata) > 0:
-            return False
-        if not isinstance(field_info, params.Param):
             return False
         if isinstance(field_info, params.Path):
             if not _path_parameter_cannot_fail(field_info, convertor=path_convertors[field.alias]):
