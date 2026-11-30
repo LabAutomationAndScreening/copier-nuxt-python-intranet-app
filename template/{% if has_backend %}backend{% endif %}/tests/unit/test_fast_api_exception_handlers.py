@@ -250,12 +250,21 @@ def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_paramete
     assert list(responses[_UNPROCESSABLE_CONTENT]["content"][PROBLEM_JSON_MEDIA_TYPE]["examples"]) == [example_name]
 
 
-def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_declaring_a_422_with_no_content__When_openapi_schema_generated__Then_its_422_documents_validation_problem_details():
+@pytest.mark.parametrize(
+    "status_code_key",
+    [
+        pytest.param(status.HTTP_422_UNPROCESSABLE_CONTENT, id="integer-status-code-key"),
+        pytest.param(str(status.HTTP_422_UNPROCESSABLE_CONTENT), id="string-status-code-key"),
+    ],
+)
+def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_declaring_a_422_with_no_content__When_openapi_schema_generated__Then_its_422_documents_validation_problem_details(
+    status_code_key: int | str,
+):
     route_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
     @route_app.get(
         _ROUTE_WITH_ONE_PATH_PARAMETER,
-        responses={status.HTTP_422_UNPROCESSABLE_CONTENT: {"description": str(uuid4())}},
+        responses={status_code_key: {"description": str(uuid4())}},
     )
     def declared(thing_id: str) -> None:
         pass
