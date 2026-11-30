@@ -166,6 +166,15 @@ async def _bind_trace_id(request: Request, call_next: Callable[[Request], Awaita
         return await call_next(request)
 
 
+def problem_title(status_code: int) -> str:
+    """Title a problem with its HTTP status phrase, as RFC 9457 suggests for a problem whose type is about:blank.
+
+    The handlers and the problem examples documented in the OpenAPI schema both title problems through this, so
+    the documented examples state the same title as the responses routes actually send.
+    """
+    return HTTPStatus(status_code).phrase
+
+
 def _problem(*, title: str, status_code: int, detail: str, occurrence: _Occurrence, exc_type: str) -> ProblemDetails:
     return ProblemDetails(
         title=title,
@@ -302,7 +311,7 @@ class ExceptionHandler:
         else:
             detail = json.dumps(exc.detail)
         problem = _problem(
-            title=HTTPStatus(exc.status_code).phrase,
+            title=problem_title(exc.status_code),
             status_code=exc.status_code,
             detail=detail,
             occurrence=occurrence,
@@ -349,7 +358,7 @@ class ExceptionHandler:
 
         msg = _short(str(exc)) if should_show_error_details() else "An unexpected error occurred."
         problem = _problem(
-            title="Internal Server Error",
+            title=problem_title(status.HTTP_500_INTERNAL_SERVER_ERROR),
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=msg,
             occurrence=occurrence,

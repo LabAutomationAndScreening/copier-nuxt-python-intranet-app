@@ -457,7 +457,7 @@ class TestExceptionHandlers:
         assert "Access-Control-Allow-Credentials" in response.headers
         problem = ProblemDetails.model_validate(response.json())
         assert problem.type == "about:blank"
-        assert problem.title == "Internal Server Error"
+        assert problem.title == HTTPStatus(status.HTTP_500_INTERNAL_SERVER_ERROR).phrase
         assert problem.status == status.HTTP_500_INTERNAL_SERVER_ERROR
         assert expected_error_message in problem.detail
         assert problem.error_type == expected_error.__class__.__name__
@@ -494,7 +494,7 @@ class TestExceptionHandlers:
         assert "Access-Control-Allow-Credentials" in response.headers
         problem = ProblemDetails.model_validate(response.json())
         assert problem.type == "about:blank"
-        assert problem.title == "Internal Server Error"
+        assert problem.title == HTTPStatus(status.HTTP_500_INTERNAL_SERVER_ERROR).phrase
         assert problem.status == status.HTTP_500_INTERNAL_SERVER_ERROR
         assert problem.detail == "An unexpected error occurred."
         assert problem.error_type == expected_error.__class__.__name__

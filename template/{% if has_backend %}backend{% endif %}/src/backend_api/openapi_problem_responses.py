@@ -1,5 +1,4 @@
 from collections.abc import Mapping
-from http import HTTPStatus
 from typing import Any
 from typing import NamedTuple
 
@@ -11,6 +10,7 @@ from .fast_api_exception_handlers import ProblemDetails
 from .fast_api_exception_handlers import component_ref
 from .fast_api_exception_handlers import listing_its_validation_issues
 from .fast_api_exception_handlers import problem_model_for
+from .fast_api_exception_handlers import problem_title
 
 PROBLEM_DETAILS_REF = component_ref(ProblemDetails)
 
@@ -28,7 +28,7 @@ class ProblemExample(NamedTuple):
 
 def _problem_body(*, status_code: int, detail: str, instance: str) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # model_dump returns dict[str, Any]; see the note on problem_response's return type
     problem = ProblemDetails(
-        title=HTTPStatus(status_code).phrase,
+        title=problem_title(status_code),
         status=status_code,
         detail=detail,
         instance=instance,
