@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
 from typing import Any
+from typing import get_args
 from urllib.parse import quote
 
 import structlog
@@ -487,12 +488,25 @@ def _takes_a_parameter_model(dependant: Dependant) -> bool:
     while len(dependants) > 0:
         current = dependants.pop()
         for field in [*current.query_params, *current.header_params, *current.cookie_params]:
-            annotation = field.field_info.annotation
-            if not isinstance(annotation, type):
-                continue
-            if issubclass(annotation, BaseModel):
+            if _names_a_model(field.field_info.annotation):
                 return True
         dependants.extend(current.dependencies)
+    return False
+
+
+def _names_a_model(annotation: object) -> bool:
+    """Whether an annotation is a pydantic model or holds one, as `Model | None` does.
+
+    FastAPI unwraps `Model | None` before swapping the model for its fields, so a model anywhere in the annotation
+    counts.
+    """
+    if isinstance(annotation, type):
+        if issubclass(annotation, BaseModel):
+            return True
+        return False
+    for argument in get_args(annotation):
+        if _names_a_model(argument):
+            return True
     return False
 
 
@@ -509,8 +523,8 @@ def _inputs_cannot_fail_validation(route_context: RouteContext) -> bool:
     AfterValidator) lands in the field's metadata and can fail, even one that leaves the parameter's OpenAPI schema a
     plain string, which is why this reads the route's dependant rather than the generated schema.
 
-    A parameter model (`Annotated[Filters, Query()]`) keeps the 422 whatever its fields: when it is a location's only
-    parameter, get_flat_params() swaps it for the model's own fields, which drops the model-level rules that can reject
+    A parameter model (`Annotated[Filters, Query()]`, or `Filters | None`) keeps the 422 whatever its fields:
+    get_flat_params() swaps every model for the model's own fields, which drops the model-level rules that can reject
     input its fields don't show (`extra="forbid"`, a model validator), so models are looked for before that swap.
     TODO: a model of only optional plain-string fields with no model-level rules can't fail either, yet keeps its 422.
     Telling it apart means checking every rule a model can carry, so keeping the 422 for every model is the
@@ -578,8 +592,9 @@ def custom_openapi(app: FastAPI) -> dict[str, Any]:  # pyrefly: ignore[explicit-
     This helps with codegen tools such as Kiota.
 
     An operation whose inputs can never fail validation (no body, path parameters that are plain strings left to the
-    default path converter, and only optional plain-string parameters elsewhere) documents no 422, since it never sends one. A route that checks its
-    input itself and raises a 422 declares that response with problem_response(), which keeps it documented.
+    default path converter, and only optional plain-string parameters elsewhere) documents no 422, since it never sends
+    one. A route that checks its input itself and raises a 422 declares that response with problem_response(), which
+    keeps it documented.
     """
     if app.openapi_schema is not None:  # don't regenerate the schema on subsequent API calls if it's already been done
         return app.openapi_schema

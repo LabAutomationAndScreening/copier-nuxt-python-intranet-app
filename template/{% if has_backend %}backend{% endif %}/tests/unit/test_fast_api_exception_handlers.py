@@ -471,6 +471,27 @@ class TestWhenOpenapiSchemaGenerated:
         assert _UNPROCESSABLE_CONTENT in responses
         assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
 
+    def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_an_optional_parameter_model_rejecting_keys_its_fields_do_not_name_from_an_arbitrary_location_outside_the_path__Then_it_documents_its_422_as_validation_problem_details(
+        self,
+    ):
+        location = random.choice((Query, Header, Cookie))
+        route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+        @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
+        def with_optional_parameter_model(
+            thing_id: str, parameters: Annotated[_ParametersForbiddingExtraKeys | None, location()] = None
+        ) -> None:
+            pass
+
+        register_exception_handlers(route_app)
+
+        schema = route_app.openapi()
+
+        responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+
+        assert _UNPROCESSABLE_CONTENT in responses
+        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+
     def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_documenting_its_own_422__Then_its_description_and_examples_are_kept(
         self,
     ):
