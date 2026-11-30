@@ -22,6 +22,7 @@ from backend_api.fast_api_exception_handlers import register_exception_handlers
 from backend_api.openapi_problem_responses import PROBLEM_JSON_MEDIA_TYPE
 from backend_api.openapi_problem_responses import ProblemExample
 from backend_api.openapi_problem_responses import problem_response
+from fastapi import APIRouter
 from fastapi import Cookie
 from fastapi import Depends
 from fastapi import FastAPI
@@ -127,6 +128,8 @@ def _app_with_a_route_leaving_its_422_to_fastapi() -> FastAPI:
 # Arbitrary in every respect: any path with a single parameter, and any method (the tests use GET, and POST for a
 # route that also takes a body), works.
 _ROUTE_WITH_ONE_PATH_PARAMETER = "/things/{thing_id}"
+# Arbitrary in every respect: any prefix works.
+_ROUTER_PREFIX = "/router"
 
 
 class TestWhenOpenapiSchemaGenerated:
@@ -188,6 +191,26 @@ class TestWhenOpenapiSchemaGenerated:
         ]
 
         assert unprocessable_content["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+
+    def test_Given_a_route_on_an_included_router_whose_only_input_is_an_unconstrained_string_path_parameter__Then_it_documents_no_422(
+        self,
+    ):
+        route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+        router = APIRouter()
+
+        @router.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
+        def unconstrained(thing_id: str) -> None:
+            pass
+
+        route_app.include_router(router, prefix=_ROUTER_PREFIX)
+        register_exception_handlers(route_app)
+
+        schema = route_app.openapi()
+
+        responses = schema["paths"][f"{_ROUTER_PREFIX}{_ROUTE_WITH_ONE_PATH_PARAMETER}"]["get"]["responses"]
+
+        assert str(status.HTTP_500_INTERNAL_SERVER_ERROR) in responses
+        assert _UNPROCESSABLE_CONTENT not in responses
 
     def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter__Then_it_documents_no_422(self):
         route_app = _app_with_a_route_leaving_its_422_to_fastapi()

@@ -19,6 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
+from fastapi.routing import iter_route_contexts
 from pydantic import BaseModel
 from pydantic import Field
 from pydantic import JsonValue
@@ -478,7 +479,8 @@ def _operations_never_answering_unprocessable_content(app: FastAPI) -> set[Opera
     checking its input on its own.
     """
     operations: set[OperationKey] = set()
-    for route in app.routes:
+    for route_context in iter_route_contexts(app.routes):
+        route = route_context.original_route
         if not isinstance(route, APIRoute):
             continue
         if status.HTTP_422_UNPROCESSABLE_CONTENT in route.responses:
@@ -488,8 +490,10 @@ def _operations_never_answering_unprocessable_content(app: FastAPI) -> set[Opera
         if _inputs_cannot_fail_validation(route):
             # Starlette's Route allows methods to be None, but APIRoute defaults it to GET
             assert route.methods is not None, f"Expected APIRoute {route.path_format} to have its methods set"
+            path_format = route_context.path_format
+            assert path_format is not None, f"Expected APIRoute {route.path_format} to have a path once included"
             for method in route.methods:
-                operations.add((route.path_format, method.lower()))
+                operations.add((path_format, method.lower()))
     return operations
 
 
