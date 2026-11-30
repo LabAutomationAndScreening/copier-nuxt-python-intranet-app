@@ -95,6 +95,12 @@ def _client_for_an_app_with_a_body_route() -> TestClient:
     return TestClient(body_app, raise_server_exceptions=False)
 
 
+_UNPROCESSABLE_CONTENT = str(status.HTTP_422_UNPROCESSABLE_CONTENT)
+_VALIDATION_PROBLEM_DETAILS_CONTENT = {
+    PROBLEM_JSON_MEDIA_TYPE: {"schema": {"$ref": f"#/components/schemas/{ValidationProblemDetails.__name__}"}}
+}
+
+
 def test_When_openapi_schema_generated__Then_a_route_with_parameters_documents_its_422_as_validation_problem_details():
     app.openapi_schema = None  # reset the cache other tests populate
 
@@ -103,9 +109,7 @@ def test_When_openapi_schema_generated__Then_a_route_with_parameters_documents_i
     responses = schema["paths"][_ARBITRARY_ROUTE][_ARBITRARY_ROUTE_METHOD.lower()]["responses"]
     schemas = schema["components"]["schemas"]
 
-    assert responses[str(status.HTTP_422_UNPROCESSABLE_CONTENT)]["content"] == {
-        PROBLEM_JSON_MEDIA_TYPE: {"schema": {"$ref": f"#/components/schemas/{ValidationProblemDetails.__name__}"}}
-    }
+    assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
     assert ValidationProblemDetails.__name__ in schemas
 
 
@@ -150,9 +154,7 @@ def test_Given_a_route_documenting_its_own_422__When_openapi_schema_generated__T
 
     schema = route_app.openapi()
 
-    unprocessable_content = schema["paths"][_ROUTE_DECLARING_ITS_OWN_422]["get"]["responses"][
-        str(status.HTTP_422_UNPROCESSABLE_CONTENT)
-    ]
+    unprocessable_content = schema["paths"][_ROUTE_DECLARING_ITS_OWN_422]["get"]["responses"][_UNPROCESSABLE_CONTENT]
 
     assert unprocessable_content["description"] == description
     assert list(unprocessable_content["content"][PROBLEM_JSON_MEDIA_TYPE]["examples"]) == [example_name]
@@ -171,13 +173,9 @@ def test_Given_a_route_declaring_a_422_with_no_content__When_openapi_schema_gene
 
     schema = route_app.openapi()
 
-    unprocessable_content = schema["paths"][_ROUTE_DECLARING_ITS_OWN_422]["get"]["responses"][
-        str(status.HTTP_422_UNPROCESSABLE_CONTENT)
-    ]
+    unprocessable_content = schema["paths"][_ROUTE_DECLARING_ITS_OWN_422]["get"]["responses"][_UNPROCESSABLE_CONTENT]
 
-    assert unprocessable_content["content"] == {
-        PROBLEM_JSON_MEDIA_TYPE: {"schema": {"$ref": f"#/components/schemas/{ValidationProblemDetails.__name__}"}}
-    }
+    assert unprocessable_content["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
 
 
 # Arbitrary in every respect: any path with a single parameter, and any method (the tests use GET, and POST for a
@@ -201,10 +199,10 @@ def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_paramete
 
     responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
-    assert str(status.HTTP_422_UNPROCESSABLE_CONTENT) in responses_fastapi_generates
+    assert _UNPROCESSABLE_CONTENT in responses_fastapi_generates
     assert str(status.HTTP_500_INTERNAL_SERVER_ERROR) in responses
     assert "default" in responses
-    assert str(status.HTTP_422_UNPROCESSABLE_CONTENT) not in responses
+    assert _UNPROCESSABLE_CONTENT not in responses
 
 
 @pytest.mark.parametrize(
@@ -232,10 +230,8 @@ def test_Given_a_route_whose_only_input_is_a_path_parameter_that_can_fail_valida
 
     responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
-    assert str(status.HTTP_422_UNPROCESSABLE_CONTENT) in responses
-    assert responses[str(status.HTTP_422_UNPROCESSABLE_CONTENT)]["content"] == {
-        PROBLEM_JSON_MEDIA_TYPE: {"schema": {"$ref": f"#/components/schemas/{ValidationProblemDetails.__name__}"}}
-    }
+    assert _UNPROCESSABLE_CONTENT in responses
+    assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
 
 
 def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_a_json_body__When_openapi_schema_generated__Then_it_documents_its_422_as_validation_problem_details():
@@ -251,10 +247,8 @@ def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_a_json_
 
     responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["post"]["responses"]
 
-    assert str(status.HTTP_422_UNPROCESSABLE_CONTENT) in responses
-    assert responses[str(status.HTTP_422_UNPROCESSABLE_CONTENT)]["content"] == {
-        PROBLEM_JSON_MEDIA_TYPE: {"schema": {"$ref": f"#/components/schemas/{ValidationProblemDetails.__name__}"}}
-    }
+    assert _UNPROCESSABLE_CONTENT in responses
+    assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
 
 
 class TestGivenARouteTakingAJsonBody:
