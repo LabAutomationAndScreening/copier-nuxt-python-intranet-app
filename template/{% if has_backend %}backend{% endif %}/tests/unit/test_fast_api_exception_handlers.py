@@ -36,6 +36,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.testclient import TestClient
 from pydantic import AfterValidator
 from pydantic import Field
+from pydantic import JsonValue
 from pytest_mock import MockerFixture
 
 from .spy_helpers import logged_message
@@ -125,6 +126,13 @@ def _app_with_a_route_leaving_its_422_to_fastapi() -> FastAPI:
     return route_app
 
 
+def _responses_fastapi_generates(app: FastAPI, *, path: str) -> dict[str, JsonValue]:
+    """Get the responses FastAPI itself documents for the GET operation at a path, which the schema generator changes."""
+    responses = get_openapi(title=app.title, version=app.version, routes=app.routes)["paths"][path]["get"]["responses"]
+    assert isinstance(responses, dict)
+    return responses
+
+
 # Arbitrary in every respect: any path with a single parameter, and any method (the tests use GET, and POST for a
 # route that also takes a body), works.
 _ROUTE_WITH_ONE_PATH_PARAMETER = "/things/{thing_id}"
@@ -146,32 +154,28 @@ class TestWhenOpenapiSchemaGenerated:
         assert ValidationProblemDetails.__name__ in schemas
 
     def test_Given_a_route_documenting_its_own_422__Then_its_description_and_examples_are_kept(self):
-        description = str(uuid4())
-        example_name = str(uuid4())
         route_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
         @route_app.get(
             _ROUTE_DECLARING_ITS_OWN_422,
             responses=problem_response(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
-                description,
+                str(uuid4()),
                 instance=_ROUTE_DECLARING_ITS_OWN_422,
-                examples={example_name: ProblemExample(summary=str(uuid4()), detail=str(uuid4()))},
+                examples={str(uuid4()): ProblemExample(summary=str(uuid4()), detail=str(uuid4()))},
             ),
         )
         def declared(count: int) -> None:
             pass
 
         register_exception_handlers(route_app)
+        responses_fastapi_generates = _responses_fastapi_generates(route_app, path=_ROUTE_DECLARING_ITS_OWN_422)
 
         schema = route_app.openapi()
 
-        unprocessable_content = schema["paths"][_ROUTE_DECLARING_ITS_OWN_422]["get"]["responses"][
-            _UNPROCESSABLE_CONTENT
-        ]
+        responses = schema["paths"][_ROUTE_DECLARING_ITS_OWN_422]["get"]["responses"]
 
-        assert unprocessable_content["description"] == description
-        assert list(unprocessable_content["content"][PROBLEM_JSON_MEDIA_TYPE]["examples"]) == [example_name]
+        assert responses[_UNPROCESSABLE_CONTENT] == responses_fastapi_generates[_UNPROCESSABLE_CONTENT]
 
     def test_Given_a_route_declaring_a_422_with_no_content__Then_its_422_keeps_its_description_and_documents_validation_problem_details(
         self,
@@ -305,9 +309,7 @@ class TestWhenOpenapiSchemaGenerated:
             pass
 
         register_exception_handlers(route_app)
-        responses_fastapi_generates = get_openapi(
-            title=route_app.title, version=route_app.version, routes=route_app.routes
-        )["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+        responses_fastapi_generates = _responses_fastapi_generates(route_app, path=_ROUTE_WITH_ONE_PATH_PARAMETER)
 
         schema = route_app.openapi()
 
@@ -393,31 +395,29 @@ class TestWhenOpenapiSchemaGenerated:
     def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_documenting_its_own_422__Then_its_description_and_examples_are_kept(
         self,
     ):
-        description = str(uuid4())
-        example_name = str(uuid4())
         route_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
         @route_app.get(
             _ROUTE_WITH_ONE_PATH_PARAMETER,
             responses=problem_response(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
-                description,
+                str(uuid4()),
                 instance=_ROUTE_WITH_ONE_PATH_PARAMETER,
-                examples={example_name: ProblemExample(summary=str(uuid4()), detail=str(uuid4()))},
+                examples={str(uuid4()): ProblemExample(summary=str(uuid4()), detail=str(uuid4()))},
             ),
         )
         def declared(thing_id: str) -> None:
             pass
 
         register_exception_handlers(route_app)
+        responses_fastapi_generates = _responses_fastapi_generates(route_app, path=_ROUTE_WITH_ONE_PATH_PARAMETER)
 
         schema = route_app.openapi()
 
         responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
         assert _UNPROCESSABLE_CONTENT in responses
-        assert responses[_UNPROCESSABLE_CONTENT]["description"] == description
-        assert list(responses[_UNPROCESSABLE_CONTENT]["content"][PROBLEM_JSON_MEDIA_TYPE]["examples"]) == [example_name]
+        assert responses[_UNPROCESSABLE_CONTENT] == responses_fastapi_generates[_UNPROCESSABLE_CONTENT]
 
     @pytest.mark.parametrize(
         "status_code_key",
