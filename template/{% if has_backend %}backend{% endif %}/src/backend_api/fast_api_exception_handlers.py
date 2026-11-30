@@ -26,9 +26,11 @@ from pydantic import Field
 from pydantic import JsonValue
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import ErrorDetails
+from starlette.convertors import StringConvertor
 from starlette.exceptions import HTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
+from starlette.routing import compile_path
 from uuid_utils import uuid7
 
 from .camel_case_model import CamelCaseModel
@@ -439,11 +441,25 @@ def _document_error_responses(responses: dict[str, JsonValue], *, can_answer_unp
     )
 
 
+def _path_parameter_cannot_fail(field_info: params.Path, *, convertor: object) -> bool:
+    """Whether a path parameter is valid whatever the matched path segment holds.
+
+    A path parameter is always present once the route matches, and validating it as a plain `str` can't fail, as long
+    as the route's path leaves it to the default string converter: any other converter (`{thing_id:int}`) hands
+    validation an int, float or UUID, which a `str` field rejects.
+    """
+    if field_info.annotation is not str:
+        return False
+    if isinstance(convertor, StringConvertor):
+        return True
+    return False
+
+
 def _inputs_cannot_fail_validation(route_context: RouteContext) -> bool:
     """Whether every value a route validates, including its dependencies' parameters, is valid whatever is sent.
 
-    A request body can always fail, if only by being malformed JSON. A path parameter is always present once the route
-    matches, and validating it as a plain `str` can't fail. A parameter read from elsewhere in the request (the query
+    A request body can always fail, if only by being malformed JSON. A path parameter can't fail when it is a plain
+    `str` its route's path doesn't convert. A parameter read from elsewhere in the request (the query
     string, a header, a cookie) fails when it is required and left out, so only an optional one validated as `str`
     or `str | None` can't fail: left out, it takes its default. Any constraint or validator attached through
     `Annotated` (a length limit, a pattern, an AfterValidator) lands in the field's metadata and can fail, even one
@@ -452,12 +468,15 @@ def _inputs_cannot_fail_validation(route_context: RouteContext) -> bool:
     """
     if route_context.body_field is not None:
         return False
+    path = route_context.path
+    assert path is not None, f"Expected APIRoute {route_context.name} to have a path"
+    _, _, path_convertors = compile_path(path)
     for field in get_flat_params(route_context.dependant):
         field_info = field.field_info
         if len(field_info.metadata) > 0:
             return False
         if isinstance(field_info, params.Path):
-            if field_info.annotation is not str:
+            if not _path_parameter_cannot_fail(field_info, convertor=path_convertors[field.alias]):
                 return False
         elif field_info.is_required():
             return False
@@ -508,8 +527,8 @@ def custom_openapi(app: FastAPI) -> dict[str, Any]:  # pyrefly: ignore[explicit-
 
     This helps with codegen tools such as Kiota.
 
-    An operation whose inputs can never fail validation (no body, path parameters that are plain strings, and only
-    optional plain-string parameters elsewhere) documents no 422, since it never sends one. A route that checks its
+    An operation whose inputs can never fail validation (no body, path parameters that are plain strings left to the
+    default path converter, and only optional plain-string parameters elsewhere) documents no 422, since it never sends one. A route that checks its
     input itself and raises a 422 declares that response with problem_response(), which keeps it documented.
     """
     if app.openapi_schema is not None:  # don't regenerate the schema on subsequent API calls if it's already been done

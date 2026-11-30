@@ -136,6 +136,16 @@ def _responses_fastapi_generates(app: FastAPI, *, path: str) -> dict[str, JsonVa
 # Arbitrary in every respect: any path with a single parameter, and any method (the tests use GET, and POST for a
 # route that also takes a body), works.
 _ROUTE_WITH_ONE_PATH_PARAMETER = "/things/{thing_id}"
+
+
+def _route_with_one_path_parameter_converted_by(converter: str) -> str:
+    return _ROUTE_WITH_ONE_PATH_PARAMETER.removesuffix("}") + f":{converter}}}"
+
+
+def _random_non_string_path_converter() -> str:
+    return random.choice(("int", "float", "uuid"))
+
+
 # Arbitrary in every respect: any prefixes work.
 _ROUTER_PREFIX = "/router"
 _NESTED_ROUTER_PREFIX = "/nested"
@@ -487,6 +497,24 @@ class TestWhenOpenapiSchemaGenerated:
 
         @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
         def can_fail_validation(thing_id: path_parameter_type) -> None:
+            pass
+
+        register_exception_handlers(route_app)
+
+        schema = route_app.openapi()
+
+        responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+
+        assert _UNPROCESSABLE_CONTENT in responses
+        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+
+    def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_that_its_path_converts_to_another_type__Then_it_documents_its_422_as_validation_problem_details(
+        self,
+    ):
+        route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+        @route_app.get(_route_with_one_path_parameter_converted_by(_random_non_string_path_converter()))
+        def converted(thing_id: str) -> None:
             pass
 
         register_exception_handlers(route_app)
