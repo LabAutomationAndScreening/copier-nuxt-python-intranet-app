@@ -1,6 +1,7 @@
 import json
 import random
 from collections.abc import Callable
+from http import HTTPStatus
 from typing import NoReturn
 from uuid import uuid4
 
@@ -370,7 +371,7 @@ class TestExceptionHandlers:
         assert "Access-Control-Allow-Credentials" in response.headers
         problem = ProblemDetails.model_validate(response.json())
         assert problem.type == "about:blank"
-        assert problem.title == "HTTP Error"
+        assert problem.title == HTTPStatus(status.HTTP_405_METHOD_NOT_ALLOWED).phrase
         assert problem.status == status.HTTP_405_METHOD_NOT_ALLOWED
         assert problem.detail == "Method Not Allowed"
         assert problem.error_type == "HTTPException"

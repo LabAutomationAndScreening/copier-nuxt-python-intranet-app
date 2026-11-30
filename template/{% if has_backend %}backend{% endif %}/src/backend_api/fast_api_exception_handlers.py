@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
+from http import HTTPStatus
 from typing import Any
 from urllib.parse import quote
 
@@ -301,7 +302,7 @@ class ExceptionHandler:
         else:
             detail = json.dumps(exc.detail)
         problem = _problem(
-            title="HTTP Error",
+            title=HTTPStatus(exc.status_code).phrase,
             status_code=exc.status_code,
             detail=detail,
             occurrence=occurrence,
