@@ -435,6 +435,8 @@ def _inputs_cannot_fail_validation(route: APIRoute) -> bool:
     field's metadata and can fail, even one that leaves the parameter's OpenAPI schema a plain string, which is why
     this reads the route rather than the generated schema.
     """
+    if route.body_field is not None:
+        return False
     for field in get_flat_params(route.dependant):
         if not isinstance(field.field_info, params.Path):
             return False

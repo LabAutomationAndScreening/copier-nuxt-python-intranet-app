@@ -180,7 +180,8 @@ def test_Given_a_route_declaring_a_422_with_no_content__When_openapi_schema_gene
     }
 
 
-# Arbitrary in every respect: any path with a single parameter, and any method (the tests use GET), works.
+# Arbitrary in every respect: any path with a single parameter, and any method (the tests use GET, and POST for a
+# route that also takes a body), works.
 _ROUTE_WITH_ONE_PATH_PARAMETER = "/things/{thing_id}"
 
 
@@ -230,6 +231,25 @@ def test_Given_a_route_whose_only_input_is_a_path_parameter_that_can_fail_valida
     schema = route_app.openapi()
 
     responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+
+    assert str(status.HTTP_422_UNPROCESSABLE_CONTENT) in responses
+    assert responses[str(status.HTTP_422_UNPROCESSABLE_CONTENT)]["content"] == {
+        PROBLEM_JSON_MEDIA_TYPE: {"schema": {"$ref": f"#/components/schemas/{ValidationProblemDetails.__name__}"}}
+    }
+
+
+def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_a_json_body__When_openapi_schema_generated__Then_it_documents_its_422_as_validation_problem_details():
+    route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+    @route_app.post(_ROUTE_WITH_ONE_PATH_PARAMETER)
+    def with_body(thing_id: str, payload: _BodyPayload) -> None:
+        pass
+
+    register_exception_handlers(route_app)
+
+    schema = route_app.openapi()
+
+    responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["post"]["responses"]
 
     assert str(status.HTTP_422_UNPROCESSABLE_CONTENT) in responses
     assert responses[str(status.HTTP_422_UNPROCESSABLE_CONTENT)]["content"] == {
