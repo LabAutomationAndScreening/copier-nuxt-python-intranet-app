@@ -173,12 +173,15 @@ class TestWhenOpenapiSchemaGenerated:
         assert unprocessable_content["description"] == description
         assert list(unprocessable_content["content"][PROBLEM_JSON_MEDIA_TYPE]["examples"]) == [example_name]
 
-    def test_Given_a_route_declaring_a_422_with_no_content__Then_its_422_documents_validation_problem_details(self):
+    def test_Given_a_route_declaring_a_422_with_no_content__Then_its_422_keeps_its_description_and_documents_validation_problem_details(
+        self,
+    ):
+        description = str(uuid4())
         route_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
         @route_app.get(
             _ROUTE_DECLARING_ITS_OWN_422,
-            responses={status.HTTP_422_UNPROCESSABLE_CONTENT: {"description": str(uuid4())}},
+            responses={status.HTTP_422_UNPROCESSABLE_CONTENT: {"description": description}},
         )
         def declared(count: int) -> None:
             pass
@@ -191,6 +194,7 @@ class TestWhenOpenapiSchemaGenerated:
             _UNPROCESSABLE_CONTENT
         ]
 
+        assert unprocessable_content["description"] == description
         assert unprocessable_content["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
 
     def test_Given_a_route_on_an_included_router_whose_only_input_is_an_unconstrained_string_path_parameter__Then_it_documents_no_422(
@@ -220,9 +224,10 @@ class TestWhenOpenapiSchemaGenerated:
             pytest.param(str(status.HTTP_422_UNPROCESSABLE_CONTENT), id="string-status-code-key"),
         ],
     )
-    def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_on_a_router_included_declaring_a_422_with_no_content__Then_its_422_documents_validation_problem_details(
+    def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_on_a_router_included_declaring_a_422_with_no_content__Then_its_422_keeps_its_description_and_documents_validation_problem_details(
         self, status_code_key: int | str
     ):
+        description = str(uuid4())
         route_app = _app_with_a_route_leaving_its_422_to_fastapi()
         router = APIRouter()
 
@@ -233,7 +238,7 @@ class TestWhenOpenapiSchemaGenerated:
         route_app.include_router(
             router,
             prefix=_ROUTER_PREFIX,
-            responses={status_code_key: {"description": str(uuid4())}},
+            responses={status_code_key: {"description": description}},
         )
         register_exception_handlers(route_app)
 
@@ -242,6 +247,7 @@ class TestWhenOpenapiSchemaGenerated:
         responses = schema["paths"][f"{_ROUTER_PREFIX}{_ROUTE_WITH_ONE_PATH_PARAMETER}"]["get"]["responses"]
 
         assert _UNPROCESSABLE_CONTENT in responses
+        assert responses[_UNPROCESSABLE_CONTENT]["description"] == description
         assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
 
     def test_Given_a_route_on_a_nested_router_whose_only_input_is_an_unconstrained_string_path_parameter__Then_it_documents_no_422(
@@ -420,15 +426,16 @@ class TestWhenOpenapiSchemaGenerated:
             pytest.param(str(status.HTTP_422_UNPROCESSABLE_CONTENT), id="string-status-code-key"),
         ],
     )
-    def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_declaring_a_422_with_no_content__Then_its_422_documents_validation_problem_details(
+    def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_declaring_a_422_with_no_content__Then_its_422_keeps_its_description_and_documents_validation_problem_details(
         self,
         status_code_key: int | str,
     ):
+        description = str(uuid4())
         route_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
         @route_app.get(
             _ROUTE_WITH_ONE_PATH_PARAMETER,
-            responses={status_code_key: {"description": str(uuid4())}},
+            responses={status_code_key: {"description": description}},
         )
         def declared(thing_id: str) -> None:
             pass
@@ -440,6 +447,7 @@ class TestWhenOpenapiSchemaGenerated:
         responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
         assert _UNPROCESSABLE_CONTENT in responses
+        assert responses[_UNPROCESSABLE_CONTENT]["description"] == description
         assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
 
     def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_a_required_unconstrained_nullable_string_parameter_from_an_arbitrary_location_outside_the_path__Then_it_documents_its_422_as_validation_problem_details(

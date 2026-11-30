@@ -383,14 +383,13 @@ def _add_problem_schemas(schemas: dict[str, dict[str, JsonValue]]) -> None:
     _ = schemas.setdefault(ValidationProblemDetails.__name__, validation_problem_schema)
 
 
-def _documents_problem_json(response: JsonValue) -> bool:
+def _documents_problem_json(response: dict[str, JsonValue]) -> bool:
     """Whether an operation's response is already documented as problem details.
 
     FastAPI documents the 422 it generates as application/json. A 422 a route declares with problem_response() is
     already application/problem+json, with the route's own description and examples, which replacing it would lose.
     A 422 a route declares with no content (just a description) documents no body at all, so FastAPI adds none.
     """
-    assert isinstance(response, dict), f"Expected the response object to be a dict, got {type(response)}"
     content = response.get("content")
     if not isinstance(content, dict):
         return False
@@ -402,9 +401,10 @@ def _documents_problem_json(response: JsonValue) -> bool:
 def _document_unprocessable_content(responses: dict[str, JsonValue], *, can_answer_unprocessable_content: bool) -> None:
     """Document the 422 an operation can answer with, or drop the one FastAPI generated for an operation that can't.
 
-    FastAPI adds a 422 to every operation that validates its input, unless the route declares its own. Kept, FastAPI's
-    is replaced with the ValidationProblemDetails the validation handler actually sends; a 422 the route declares with
-    problem_response() already documents problem details, with its own description and examples, so it stays as is.
+    FastAPI adds a 422 to every operation that validates its input, unless the route declares its own. Kept, the 422's
+    content is replaced with the ValidationProblemDetails the validation handler actually sends, while the rest of a
+    422 the route declares (its description, say) stays as declared; a 422 the route declares with problem_response()
+    already documents problem details, with its own description and examples, so it stays as is.
     """
     unprocessable_content = str(status.HTTP_422_UNPROCESSABLE_CONTENT)
     if unprocessable_content not in responses:
@@ -412,12 +412,11 @@ def _document_unprocessable_content(responses: dict[str, JsonValue], *, can_answ
     if not can_answer_unprocessable_content:
         del responses[unprocessable_content]
         return
-    if _documents_problem_json(responses[unprocessable_content]):
+    response = responses[unprocessable_content]
+    assert isinstance(response, dict), f"Expected the response object to be a dict, got {type(response)}"
+    if _documents_problem_json(response):
         return
-    responses[unprocessable_content] = {
-        "description": "Validation Error",
-        "content": {PROBLEM_JSON_MEDIA_TYPE: {"schema": _schema_ref(ValidationProblemDetails)}},
-    }
+    response["content"] = {PROBLEM_JSON_MEDIA_TYPE: {"schema": _schema_ref(ValidationProblemDetails)}}
 
 
 def _document_error_responses(responses: dict[str, JsonValue], *, can_answer_unprocessable_content: bool) -> None:
