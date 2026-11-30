@@ -211,19 +211,20 @@ class TestWhenOpenapiSchemaGenerated:
         assert _UNPROCESSABLE_CONTENT not in responses
 
     @pytest.mark.parametrize(
-        ("query_parameter_type", "query_parameter_default"),
+        ("parameter_type", "parameter_default"),
         [
             pytest.param(str | None, None, id="nullable-defaulting-to-none"),
             pytest.param(str, str(uuid4()), id="string-with-an-arbitrary-default"),
         ],
     )
-    def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_an_optional_unconstrained_string_query_parameter__Then_it_documents_no_422(
-        self, query_parameter_type: type, query_parameter_default: str | None
+    def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_an_optional_unconstrained_string_parameter_from_an_arbitrary_location_outside_the_path__Then_it_documents_no_422(
+        self, parameter_type: type, parameter_default: str | None
     ):
+        location = random.choice((Query, Header, Cookie))
         route_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
         @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
-        def unconstrained(thing_id: str, value: query_parameter_type = query_parameter_default) -> None:
+        def unconstrained(thing_id: str, value: Annotated[parameter_type, location()] = parameter_default) -> None:
             pass
 
         register_exception_handlers(route_app)
