@@ -96,9 +96,17 @@ def _client_for_an_app_with_a_body_route() -> TestClient:
 
 
 _UNPROCESSABLE_CONTENT = str(status.HTTP_422_UNPROCESSABLE_CONTENT)
-_VALIDATION_PROBLEM_DETAILS_CONTENT = {
-    PROBLEM_JSON_MEDIA_TYPE: {"schema": {"$ref": f"#/components/schemas/{ValidationProblemDetails.__name__}"}}
-}
+_VALIDATION_PROBLEM_DETAILS_SCHEMA = {"$ref": f"#/components/schemas/{ValidationProblemDetails.__name__}"}
+
+
+def _problem_json_schema(response: JsonValue) -> JsonValue:
+    assert isinstance(response, dict)
+    content = response["content"]
+    assert isinstance(content, dict)
+    media_type = content[PROBLEM_JSON_MEDIA_TYPE]
+    assert isinstance(media_type, dict)
+    return media_type["schema"]
+
 
 # Arbitrary in every respect: any path, and any method (the tests use GET), works.
 _ROUTE_DECLARING_ITS_OWN_422 = "/declared"
@@ -168,7 +176,7 @@ class TestWhenOpenapiSchemaGenerated:
         responses = schema["paths"][_ARBITRARY_ROUTE][_ARBITRARY_ROUTE_METHOD.lower()]["responses"]
         schemas = schema["components"]["schemas"]
 
-        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+        assert _problem_json_schema(responses[_UNPROCESSABLE_CONTENT]) == _VALIDATION_PROBLEM_DETAILS_SCHEMA
         assert ValidationProblemDetails.__name__ in schemas
 
     def test_Given_a_route_documenting_its_own_422__Then_its_description_and_examples_are_kept(self):
@@ -217,7 +225,7 @@ class TestWhenOpenapiSchemaGenerated:
         ]
 
         assert unprocessable_content["description"] == description
-        assert unprocessable_content["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+        assert _problem_json_schema(unprocessable_content) == _VALIDATION_PROBLEM_DETAILS_SCHEMA
 
     def test_Given_a_route_on_an_included_router_whose_only_input_is_an_unconstrained_string_path_parameter__Then_it_documents_no_422(
         self,
@@ -273,7 +281,7 @@ class TestWhenOpenapiSchemaGenerated:
 
         assert _UNPROCESSABLE_CONTENT in responses
         assert responses[_UNPROCESSABLE_CONTENT]["description"] == description
-        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+        assert _problem_json_schema(responses[_UNPROCESSABLE_CONTENT]) == _VALIDATION_PROBLEM_DETAILS_SCHEMA
 
     def test_Given_a_route_on_a_nested_router_whose_only_input_is_an_unconstrained_string_path_parameter__Then_it_documents_no_422(
         self,
@@ -323,7 +331,7 @@ class TestWhenOpenapiSchemaGenerated:
         responses = schema["paths"][f"{_ROUTER_PREFIX}{_ROUTE_WITH_ONE_PATH_PARAMETER}"]["get"]["responses"]
 
         assert _UNPROCESSABLE_CONTENT in responses
-        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+        assert _problem_json_schema(responses[_UNPROCESSABLE_CONTENT]) == _VALIDATION_PROBLEM_DETAILS_SCHEMA
 
     def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter__Then_it_documents_no_422(self):
         route_app = _app_with_a_route_leaving_its_422_to_fastapi()
@@ -435,7 +443,7 @@ class TestWhenOpenapiSchemaGenerated:
         responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
         assert _UNPROCESSABLE_CONTENT in responses
-        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+        assert _problem_json_schema(responses[_UNPROCESSABLE_CONTENT]) == _VALIDATION_PROBLEM_DETAILS_SCHEMA
 
     @pytest.mark.parametrize(
         "parameter_model",
@@ -462,7 +470,7 @@ class TestWhenOpenapiSchemaGenerated:
         responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
         assert _UNPROCESSABLE_CONTENT in responses
-        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+        assert _problem_json_schema(responses[_UNPROCESSABLE_CONTENT]) == _VALIDATION_PROBLEM_DETAILS_SCHEMA
 
     def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_an_optional_parameter_model_rejecting_keys_its_fields_do_not_name_from_an_arbitrary_location_outside_the_path__Then_it_documents_its_422_as_validation_problem_details(
         self,
@@ -483,7 +491,7 @@ class TestWhenOpenapiSchemaGenerated:
         responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
         assert _UNPROCESSABLE_CONTENT in responses
-        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+        assert _problem_json_schema(responses[_UNPROCESSABLE_CONTENT]) == _VALIDATION_PROBLEM_DETAILS_SCHEMA
 
     def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_documenting_its_own_422__Then_its_description_and_examples_are_kept(
         self,
@@ -541,7 +549,7 @@ class TestWhenOpenapiSchemaGenerated:
 
         assert _UNPROCESSABLE_CONTENT in responses
         assert responses[_UNPROCESSABLE_CONTENT]["description"] == description
-        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+        assert _problem_json_schema(responses[_UNPROCESSABLE_CONTENT]) == _VALIDATION_PROBLEM_DETAILS_SCHEMA
 
     def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_a_required_unconstrained_nullable_string_parameter_from_an_arbitrary_location_outside_the_path__Then_it_documents_its_422_as_validation_problem_details(
         self,
@@ -560,7 +568,7 @@ class TestWhenOpenapiSchemaGenerated:
         responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
         assert _UNPROCESSABLE_CONTENT in responses
-        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+        assert _problem_json_schema(responses[_UNPROCESSABLE_CONTENT]) == _VALIDATION_PROBLEM_DETAILS_SCHEMA
 
     @pytest.mark.parametrize(
         "path_parameter_type",
@@ -589,7 +597,7 @@ class TestWhenOpenapiSchemaGenerated:
         responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
         assert _UNPROCESSABLE_CONTENT in responses
-        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+        assert _problem_json_schema(responses[_UNPROCESSABLE_CONTENT]) == _VALIDATION_PROBLEM_DETAILS_SCHEMA
 
     def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_that_its_path_converts_to_another_type__Then_it_documents_its_422_as_validation_problem_details(
         self,
@@ -607,7 +615,7 @@ class TestWhenOpenapiSchemaGenerated:
         responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
         assert _UNPROCESSABLE_CONTENT in responses
-        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+        assert _problem_json_schema(responses[_UNPROCESSABLE_CONTENT]) == _VALIDATION_PROBLEM_DETAILS_SCHEMA
 
     def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_read_through_a_validation_alias_naming_its_path_segment__Then_it_documents_no_422(
         self,
@@ -644,7 +652,7 @@ class TestWhenOpenapiSchemaGenerated:
         responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
         assert _UNPROCESSABLE_CONTENT in responses
-        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+        assert _problem_json_schema(responses[_UNPROCESSABLE_CONTENT]) == _VALIDATION_PROBLEM_DETAILS_SCHEMA
 
     def test_Given_a_route_whose_only_own_input_is_an_unconstrained_string_path_parameter_and_whose_dependency_takes_only_an_optional_unconstrained_string_query_parameter__Then_it_documents_no_422(
         self,
@@ -687,7 +695,7 @@ class TestWhenOpenapiSchemaGenerated:
         responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
         assert _UNPROCESSABLE_CONTENT in responses
-        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+        assert _problem_json_schema(responses[_UNPROCESSABLE_CONTENT]) == _VALIDATION_PROBLEM_DETAILS_SCHEMA
 
     def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_a_json_body__Then_it_documents_its_422_as_validation_problem_details(
         self,
@@ -705,7 +713,7 @@ class TestWhenOpenapiSchemaGenerated:
         responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["post"]["responses"]
 
         assert _UNPROCESSABLE_CONTENT in responses
-        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+        assert _problem_json_schema(responses[_UNPROCESSABLE_CONTENT]) == _VALIDATION_PROBLEM_DETAILS_SCHEMA
 
 
 # Arbitrary in every respect: any path and any method work for a route that documents a problem and raises it.
@@ -789,6 +797,25 @@ def test_Given_a_route_documenting_a_problem_by_named_examples__When_the_route_r
     documented = ProblemDetails.model_validate(documented_example)
 
     assert response.status_code == status_code
+    assert set(response.json()) == set(documented_example)
+    assert sent.model_dump(exclude={"trace_id"}) == documented.model_dump(exclude={"trace_id"})
+
+
+def test_Given_a_route_leaving_its_422_to_fastapi__When_it_is_sent_an_invalid_parameter__Then_the_response_body_is_the_documented_example_apart_from_its_trace_id():
+    app.openapi_schema = None  # reset the cache other tests populate
+    client = TestClient(app, raise_server_exceptions=False)
+
+    response = client.request(
+        _ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE, params={_ARBITRARY_ROUTE_BOOLEAN_QUERY_PARAMETER: str(uuid4())}
+    )
+
+    documented_example = app.openapi()["paths"][_ARBITRARY_ROUTE][_ARBITRARY_ROUTE_METHOD.lower()]["responses"][
+        _UNPROCESSABLE_CONTENT
+    ]["content"][PROBLEM_JSON_MEDIA_TYPE]["example"]
+    sent = ValidationProblemDetails.model_validate(response.json())
+    documented = ValidationProblemDetails.model_validate(documented_example)
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     assert set(response.json()) == set(documented_example)
     assert sent.model_dump(exclude={"trace_id"}) == documented.model_dump(exclude={"trace_id"})
 
