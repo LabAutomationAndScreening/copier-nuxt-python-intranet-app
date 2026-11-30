@@ -101,19 +101,6 @@ _VALIDATION_PROBLEM_DETAILS_CONTENT = {
     PROBLEM_JSON_MEDIA_TYPE: {"schema": {"$ref": f"#/components/schemas/{ValidationProblemDetails.__name__}"}}
 }
 
-
-def test_When_openapi_schema_generated__Then_a_route_with_parameters_documents_its_422_as_validation_problem_details():
-    app.openapi_schema = None  # reset the cache other tests populate
-
-    schema = app.openapi()
-
-    responses = schema["paths"][_ARBITRARY_ROUTE][_ARBITRARY_ROUTE_METHOD.lower()]["responses"]
-    schemas = schema["components"]["schemas"]
-
-    assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
-    assert ValidationProblemDetails.__name__ in schemas
-
-
 # Arbitrary in every respect: any path, and any method (the tests use GET), works.
 _ROUTE_DECLARING_ITS_OWN_422 = "/declared"
 _ROUTE_LEAVING_ITS_422_TO_FASTAPI = "/undeclared"
@@ -134,242 +121,260 @@ def _app_with_a_route_leaving_its_422_to_fastapi() -> FastAPI:
     return route_app
 
 
-def test_Given_a_route_documenting_its_own_422__When_openapi_schema_generated__Then_its_description_and_examples_are_kept():
-    description = str(uuid4())
-    example_name = str(uuid4())
-    route_app = _app_with_a_route_leaving_its_422_to_fastapi()
-
-    @route_app.get(
-        _ROUTE_DECLARING_ITS_OWN_422,
-        responses=problem_response(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            description,
-            instance=_ROUTE_DECLARING_ITS_OWN_422,
-            examples={example_name: ProblemExample(summary=str(uuid4()), detail=str(uuid4()))},
-        ),
-    )
-    def declared(count: int) -> None:
-        pass
-
-    register_exception_handlers(route_app)
-
-    schema = route_app.openapi()
-
-    unprocessable_content = schema["paths"][_ROUTE_DECLARING_ITS_OWN_422]["get"]["responses"][_UNPROCESSABLE_CONTENT]
-
-    assert unprocessable_content["description"] == description
-    assert list(unprocessable_content["content"][PROBLEM_JSON_MEDIA_TYPE]["examples"]) == [example_name]
-
-
-def test_Given_a_route_declaring_a_422_with_no_content__When_openapi_schema_generated__Then_its_422_documents_validation_problem_details():
-    route_app = _app_with_a_route_leaving_its_422_to_fastapi()
-
-    @route_app.get(
-        _ROUTE_DECLARING_ITS_OWN_422, responses={status.HTTP_422_UNPROCESSABLE_CONTENT: {"description": str(uuid4())}}
-    )
-    def declared(count: int) -> None:
-        pass
-
-    register_exception_handlers(route_app)
-
-    schema = route_app.openapi()
-
-    unprocessable_content = schema["paths"][_ROUTE_DECLARING_ITS_OWN_422]["get"]["responses"][_UNPROCESSABLE_CONTENT]
-
-    assert unprocessable_content["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
-
-
 # Arbitrary in every respect: any path with a single parameter, and any method (the tests use GET, and POST for a
 # route that also takes a body), works.
 _ROUTE_WITH_ONE_PATH_PARAMETER = "/things/{thing_id}"
 
 
-def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter__When_openapi_schema_generated__Then_it_documents_no_422():
-    route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+class TestWhenOpenapiSchemaGenerated:
+    def test_Then_a_route_with_parameters_documents_its_422_as_validation_problem_details(self):
+        app.openapi_schema = None  # reset the cache other tests populate
 
-    @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
-    def unconstrained(thing_id: str) -> None:
-        pass
+        schema = app.openapi()
 
-    register_exception_handlers(route_app)
-    responses_fastapi_generates = get_openapi(
-        title=route_app.title, version=route_app.version, routes=route_app.routes
-    )["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+        responses = schema["paths"][_ARBITRARY_ROUTE][_ARBITRARY_ROUTE_METHOD.lower()]["responses"]
+        schemas = schema["components"]["schemas"]
 
-    schema = route_app.openapi()
+        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+        assert ValidationProblemDetails.__name__ in schemas
 
-    responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+    def test_Given_a_route_documenting_its_own_422__Then_its_description_and_examples_are_kept(self):
+        description = str(uuid4())
+        example_name = str(uuid4())
+        route_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
-    assert _UNPROCESSABLE_CONTENT in responses_fastapi_generates
-    assert str(status.HTTP_500_INTERNAL_SERVER_ERROR) in responses
-    assert "default" in responses
-    assert _UNPROCESSABLE_CONTENT not in responses
+        @route_app.get(
+            _ROUTE_DECLARING_ITS_OWN_422,
+            responses=problem_response(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                description,
+                instance=_ROUTE_DECLARING_ITS_OWN_422,
+                examples={example_name: ProblemExample(summary=str(uuid4()), detail=str(uuid4()))},
+            ),
+        )
+        def declared(count: int) -> None:
+            pass
 
+        register_exception_handlers(route_app)
 
-@pytest.mark.parametrize(
-    ("query_parameter_type", "query_parameter_default"),
-    [
-        pytest.param(str | None, None, id="nullable-defaulting-to-none"),
-        pytest.param(str, str(uuid4()), id="string-with-an-arbitrary-default"),
-    ],
-)
-def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_an_optional_unconstrained_string_query_parameter__When_openapi_schema_generated__Then_it_documents_no_422(
-    query_parameter_type: type, query_parameter_default: str | None
-):
-    route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+        schema = route_app.openapi()
 
-    @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
-    def unconstrained(thing_id: str, value: query_parameter_type = query_parameter_default) -> None:
-        pass
+        unprocessable_content = schema["paths"][_ROUTE_DECLARING_ITS_OWN_422]["get"]["responses"][
+            _UNPROCESSABLE_CONTENT
+        ]
 
-    register_exception_handlers(route_app)
+        assert unprocessable_content["description"] == description
+        assert list(unprocessable_content["content"][PROBLEM_JSON_MEDIA_TYPE]["examples"]) == [example_name]
 
-    schema = route_app.openapi()
+    def test_Given_a_route_declaring_a_422_with_no_content__Then_its_422_documents_validation_problem_details(self):
+        route_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
-    responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+        @route_app.get(
+            _ROUTE_DECLARING_ITS_OWN_422,
+            responses={status.HTTP_422_UNPROCESSABLE_CONTENT: {"description": str(uuid4())}},
+        )
+        def declared(count: int) -> None:
+            pass
 
-    assert str(status.HTTP_500_INTERNAL_SERVER_ERROR) in responses
-    assert _UNPROCESSABLE_CONTENT not in responses
+        register_exception_handlers(route_app)
 
+        schema = route_app.openapi()
 
-def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_documenting_its_own_422__When_openapi_schema_generated__Then_its_description_and_examples_are_kept():
-    description = str(uuid4())
-    example_name = str(uuid4())
-    route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+        unprocessable_content = schema["paths"][_ROUTE_DECLARING_ITS_OWN_422]["get"]["responses"][
+            _UNPROCESSABLE_CONTENT
+        ]
 
-    @route_app.get(
-        _ROUTE_WITH_ONE_PATH_PARAMETER,
-        responses=problem_response(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            description,
-            instance=_ROUTE_WITH_ONE_PATH_PARAMETER,
-            examples={example_name: ProblemExample(summary=str(uuid4()), detail=str(uuid4()))},
-        ),
+        assert unprocessable_content["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+
+    def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter__Then_it_documents_no_422(self):
+        route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+        @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
+        def unconstrained(thing_id: str) -> None:
+            pass
+
+        register_exception_handlers(route_app)
+        responses_fastapi_generates = get_openapi(
+            title=route_app.title, version=route_app.version, routes=route_app.routes
+        )["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+
+        schema = route_app.openapi()
+
+        responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+
+        assert _UNPROCESSABLE_CONTENT in responses_fastapi_generates
+        assert str(status.HTTP_500_INTERNAL_SERVER_ERROR) in responses
+        assert "default" in responses
+        assert _UNPROCESSABLE_CONTENT not in responses
+
+    @pytest.mark.parametrize(
+        ("query_parameter_type", "query_parameter_default"),
+        [
+            pytest.param(str | None, None, id="nullable-defaulting-to-none"),
+            pytest.param(str, str(uuid4()), id="string-with-an-arbitrary-default"),
+        ],
     )
-    def declared(thing_id: str) -> None:
-        pass
+    def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_an_optional_unconstrained_string_query_parameter__Then_it_documents_no_422(
+        self, query_parameter_type: type, query_parameter_default: str | None
+    ):
+        route_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
-    register_exception_handlers(route_app)
+        @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
+        def unconstrained(thing_id: str, value: query_parameter_type = query_parameter_default) -> None:
+            pass
 
-    schema = route_app.openapi()
+        register_exception_handlers(route_app)
 
-    responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+        schema = route_app.openapi()
 
-    assert _UNPROCESSABLE_CONTENT in responses
-    assert responses[_UNPROCESSABLE_CONTENT]["description"] == description
-    assert list(responses[_UNPROCESSABLE_CONTENT]["content"][PROBLEM_JSON_MEDIA_TYPE]["examples"]) == [example_name]
+        responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
+        assert str(status.HTTP_500_INTERNAL_SERVER_ERROR) in responses
+        assert _UNPROCESSABLE_CONTENT not in responses
 
-@pytest.mark.parametrize(
-    "status_code_key",
-    [
-        pytest.param(status.HTTP_422_UNPROCESSABLE_CONTENT, id="integer-status-code-key"),
-        pytest.param(str(status.HTTP_422_UNPROCESSABLE_CONTENT), id="string-status-code-key"),
-    ],
-)
-def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_declaring_a_422_with_no_content__When_openapi_schema_generated__Then_its_422_documents_validation_problem_details(
-    status_code_key: int | str,
-):
-    route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+    def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_documenting_its_own_422__Then_its_description_and_examples_are_kept(
+        self,
+    ):
+        description = str(uuid4())
+        example_name = str(uuid4())
+        route_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
-    @route_app.get(
-        _ROUTE_WITH_ONE_PATH_PARAMETER,
-        responses={status_code_key: {"description": str(uuid4())}},
+        @route_app.get(
+            _ROUTE_WITH_ONE_PATH_PARAMETER,
+            responses=problem_response(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                description,
+                instance=_ROUTE_WITH_ONE_PATH_PARAMETER,
+                examples={example_name: ProblemExample(summary=str(uuid4()), detail=str(uuid4()))},
+            ),
+        )
+        def declared(thing_id: str) -> None:
+            pass
+
+        register_exception_handlers(route_app)
+
+        schema = route_app.openapi()
+
+        responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+
+        assert _UNPROCESSABLE_CONTENT in responses
+        assert responses[_UNPROCESSABLE_CONTENT]["description"] == description
+        assert list(responses[_UNPROCESSABLE_CONTENT]["content"][PROBLEM_JSON_MEDIA_TYPE]["examples"]) == [example_name]
+
+    @pytest.mark.parametrize(
+        "status_code_key",
+        [
+            pytest.param(status.HTTP_422_UNPROCESSABLE_CONTENT, id="integer-status-code-key"),
+            pytest.param(str(status.HTTP_422_UNPROCESSABLE_CONTENT), id="string-status-code-key"),
+        ],
     )
-    def declared(thing_id: str) -> None:
-        pass
+    def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_declaring_a_422_with_no_content__Then_its_422_documents_validation_problem_details(
+        self,
+        status_code_key: int | str,
+    ):
+        route_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
-    register_exception_handlers(route_app)
+        @route_app.get(
+            _ROUTE_WITH_ONE_PATH_PARAMETER,
+            responses={status_code_key: {"description": str(uuid4())}},
+        )
+        def declared(thing_id: str) -> None:
+            pass
 
-    schema = route_app.openapi()
+        register_exception_handlers(route_app)
 
-    responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+        schema = route_app.openapi()
 
-    assert _UNPROCESSABLE_CONTENT in responses
-    assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+        responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
+        assert _UNPROCESSABLE_CONTENT in responses
+        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
 
-def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_a_required_unconstrained_nullable_string_query_parameter__When_openapi_schema_generated__Then_it_documents_its_422_as_validation_problem_details():
-    route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+    def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_a_required_unconstrained_nullable_string_query_parameter__Then_it_documents_its_422_as_validation_problem_details(
+        self,
+    ):
+        route_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
-    @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
-    def required_query(thing_id: str, value: str | None) -> None:
-        pass
+        @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
+        def required_query(thing_id: str, value: str | None) -> None:
+            pass
 
-    register_exception_handlers(route_app)
+        register_exception_handlers(route_app)
 
-    schema = route_app.openapi()
+        schema = route_app.openapi()
 
-    responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+        responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
-    assert _UNPROCESSABLE_CONTENT in responses
-    assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+        assert _UNPROCESSABLE_CONTENT in responses
+        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
 
+    @pytest.mark.parametrize(
+        "path_parameter_type",
+        [
+            pytest.param(int, id="non-string-type"),
+            pytest.param(
+                Annotated[str, Path(max_length=random.randint(1, 100))], id="string-with-an-arbitrary-length-constraint"
+            ),
+            pytest.param(Annotated[str, AfterValidator(lambda value: value)], id="string-with-an-arbitrary-validator"),
+        ],
+    )
+    def test_Given_a_route_whose_only_input_is_a_path_parameter_that_can_fail_validation__Then_it_documents_its_422_as_validation_problem_details(
+        self,
+        path_parameter_type: type,
+    ):
+        route_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
-@pytest.mark.parametrize(
-    "path_parameter_type",
-    [
-        pytest.param(int, id="non-string-type"),
-        pytest.param(
-            Annotated[str, Path(max_length=random.randint(1, 100))], id="string-with-an-arbitrary-length-constraint"
-        ),
-        pytest.param(Annotated[str, AfterValidator(lambda value: value)], id="string-with-an-arbitrary-validator"),
-    ],
-)
-def test_Given_a_route_whose_only_input_is_a_path_parameter_that_can_fail_validation__When_openapi_schema_generated__Then_it_documents_its_422_as_validation_problem_details(
-    path_parameter_type: type,
-):
-    route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+        @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
+        def can_fail_validation(thing_id: path_parameter_type) -> None:
+            pass
 
-    @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
-    def can_fail_validation(thing_id: path_parameter_type) -> None:
-        pass
+        register_exception_handlers(route_app)
 
-    register_exception_handlers(route_app)
+        schema = route_app.openapi()
 
-    schema = route_app.openapi()
+        responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
-    responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+        assert _UNPROCESSABLE_CONTENT in responses
+        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
 
-    assert _UNPROCESSABLE_CONTENT in responses
-    assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+    def test_Given_a_route_whose_only_own_input_is_an_unconstrained_string_path_parameter_and_whose_dependency_takes_an_integer_query_parameter__Then_it_documents_its_422_as_validation_problem_details(
+        self,
+    ):
+        route_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
+        def dependency(count: int) -> None:
+            pass
 
-def test_Given_a_route_whose_only_own_input_is_an_unconstrained_string_path_parameter_and_whose_dependency_takes_an_integer_query_parameter__When_openapi_schema_generated__Then_it_documents_its_422_as_validation_problem_details():
-    route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+        @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER, dependencies=[Depends(dependency)])
+        def with_dependency(thing_id: str) -> None:
+            pass
 
-    def dependency(count: int) -> None:
-        pass
+        register_exception_handlers(route_app)
 
-    @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER, dependencies=[Depends(dependency)])
-    def with_dependency(thing_id: str) -> None:
-        pass
+        schema = route_app.openapi()
 
-    register_exception_handlers(route_app)
+        responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
 
-    schema = route_app.openapi()
+        assert _UNPROCESSABLE_CONTENT in responses
+        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
 
-    responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+    def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_a_json_body__Then_it_documents_its_422_as_validation_problem_details(
+        self,
+    ):
+        route_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
-    assert _UNPROCESSABLE_CONTENT in responses
-    assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+        @route_app.post(_ROUTE_WITH_ONE_PATH_PARAMETER)
+        def with_body(thing_id: str, payload: _BodyPayload) -> None:
+            pass
 
+        register_exception_handlers(route_app)
 
-def test_Given_a_route_taking_an_unconstrained_string_path_parameter_and_a_json_body__When_openapi_schema_generated__Then_it_documents_its_422_as_validation_problem_details():
-    route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+        schema = route_app.openapi()
 
-    @route_app.post(_ROUTE_WITH_ONE_PATH_PARAMETER)
-    def with_body(thing_id: str, payload: _BodyPayload) -> None:
-        pass
+        responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["post"]["responses"]
 
-    register_exception_handlers(route_app)
-
-    schema = route_app.openapi()
-
-    responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["post"]["responses"]
-
-    assert _UNPROCESSABLE_CONTENT in responses
-    assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+        assert _UNPROCESSABLE_CONTENT in responses
+        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
 
 
 class TestGivenARouteTakingAJsonBody:
