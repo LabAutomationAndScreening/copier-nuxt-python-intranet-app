@@ -428,6 +428,13 @@ def _document_error_responses(responses: dict[str, JsonValue], *, inputs_can_fai
 
 
 def _inputs_cannot_fail_validation(route: APIRoute) -> bool:
+    """Whether every value the route validates, including its dependencies' parameters, is valid whatever is sent.
+
+    A path parameter is always present once the route matches, and validating it as a plain `str` can't fail. Any
+    constraint or validator attached through `Annotated` (a length limit, a pattern, an AfterValidator) lands in the
+    field's metadata and can fail, even one that leaves the parameter's OpenAPI schema a plain string, which is why
+    this reads the route rather than the generated schema.
+    """
     for field in get_flat_params(route.dependant):
         if not isinstance(field.field_info, params.Path):
             return False

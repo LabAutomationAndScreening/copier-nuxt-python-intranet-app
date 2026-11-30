@@ -220,7 +220,7 @@ def test_Given_a_route_whose_only_input_is_a_path_parameter_that_can_fail_valida
     route_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
     @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
-    def constrained(thing_id: path_parameter_type) -> None:
+    def can_fail_validation(thing_id: path_parameter_type) -> None:
         pass
 
     register_exception_handlers(route_app)
