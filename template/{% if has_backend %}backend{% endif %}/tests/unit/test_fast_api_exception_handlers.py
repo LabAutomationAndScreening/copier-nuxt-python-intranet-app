@@ -184,8 +184,18 @@ def test_Given_a_route_declaring_a_422_with_no_content__When_openapi_schema_gene
 _DOCUMENTED_PROBLEM_ROUTE = "/widgets"
 
 
-def test_Given_a_route_documenting_a_problem__When_the_route_raises_it__Then_the_response_body_is_the_documented_example_apart_from_its_trace_id():
-    status_code = _random_error_status_code()
+@pytest.mark.parametrize(
+    ("status_code", "problem_model"),
+    [
+        pytest.param(_random_error_status_code(), ProblemDetails, id="arbitrary-error-status"),
+        pytest.param(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, ValidationProblemDetails, id="422-listing-validation-issues"
+        ),
+    ],
+)
+def test_Given_a_route_documenting_a_problem__When_the_route_raises_it__Then_the_response_body_is_the_documented_example_apart_from_its_trace_id(
+    status_code: int, problem_model: type[ProblemDetails]
+):
     description = str(uuid4())
     documented_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
@@ -201,8 +211,8 @@ def test_Given_a_route_documenting_a_problem__When_the_route_raises_it__Then_the
 
     response = client.get(_DOCUMENTED_PROBLEM_ROUTE)
 
-    sent = ProblemDetails.model_validate(response.json())
-    documented = ProblemDetails.model_validate(
+    sent = problem_model.model_validate(response.json())
+    documented = problem_model.model_validate(
         documented_app.openapi()["paths"][_DOCUMENTED_PROBLEM_ROUTE]["get"]["responses"][str(status_code)]["content"][
             PROBLEM_JSON_MEDIA_TYPE
         ]["example"]
