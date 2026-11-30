@@ -12,6 +12,7 @@ from backend_api.app_def import HealthcheckResponse
 from backend_api.app_def import app
 from backend_api.camel_case_model import CamelCaseModel
 from backend_api.fast_api_exception_handlers import TRACE_ID_LOG_FIELD
+from backend_api.fast_api_exception_handlers import UNNAMED_STATUS_PROBLEM_TITLE
 from backend_api.fast_api_exception_handlers import WHOLE_BODY_LOCATION_LABEL
 from backend_api.fast_api_exception_handlers import WHOLE_BODY_POINTER
 from backend_api.fast_api_exception_handlers import ParameterLocation
@@ -402,7 +403,7 @@ class TestExceptionHandlers:
         assert response.status_code == expected_status_code
         assert json.loads(problem.detail) == expected_detail
 
-    def test_Given_route_mocked_to_raise_an_http_exception_with_a_status_code_http_status_does_not_name__Then_the_problem_keeps_that_status__and_is_titled_HTTP_Error(
+    def test_Given_route_mocked_to_raise_an_http_exception_with_a_status_code_http_status_does_not_name__Then_the_problem_keeps_that_status__and_is_given_the_generic_title(
         self,
     ):
         expected_status_code = _random_error_status_code_http_status_does_not_name()
@@ -417,7 +418,7 @@ class TestExceptionHandlers:
 
         assert response.status_code == expected_status_code
         assert problem.status == expected_status_code
-        assert problem.title == "HTTP Error"
+        assert problem.title == UNNAMED_STATUS_PROBLEM_TITLE
         assert problem.detail == expected_detail
 
     def test_Given_route_mocked_to_raise_a_422_http_exception__Then_the_problem_is_titled_with_its_status_phrase__and_lists_no_validation_issues(

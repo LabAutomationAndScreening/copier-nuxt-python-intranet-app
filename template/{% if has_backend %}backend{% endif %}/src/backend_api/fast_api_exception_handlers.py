@@ -166,16 +166,20 @@ async def _bind_trace_id(request: Request, call_next: Callable[[Request], Awaita
         return await call_next(request)
 
 
+UNNAMED_STATUS_PROBLEM_TITLE = "HTTP Error"
+
+
 def problem_title(status_code: int) -> str:
     """Title a problem with its HTTP status phrase, as RFC 9457 suggests for a problem whose type is about:blank.
 
+    A status code HTTPStatus has no phrase for (a route may raise any code, such as 499) gets a generic title instead.
     The handlers and the problem examples documented in the OpenAPI schema both title problems through this, so
     the documented examples state the same title as the responses routes actually send.
     """
     try:
         return HTTPStatus(status_code).phrase
     except ValueError:
-        return "HTTP Error"
+        return UNNAMED_STATUS_PROBLEM_TITLE
 
 
 def _problem(*, title: str, status_code: int, detail: str, occurrence: _Occurrence, exc_type: str) -> ProblemDetails:
