@@ -434,8 +434,13 @@ def _inputs_cannot_fail_validation(route: APIRoute) -> bool:
     return True
 
 
-def _operations_whose_inputs_cannot_fail_validation(app: FastAPI) -> set[tuple[str, str]]:
-    operations: set[tuple[str, str]] = set()
+type PathTemplate = str
+type LowercaseHttpMethod = str
+type OperationKey = tuple[PathTemplate, LowercaseHttpMethod]
+
+
+def _operations_whose_inputs_cannot_fail_validation(app: FastAPI) -> set[OperationKey]:
+    operations: set[OperationKey] = set()
     for route in app.routes:
         if not isinstance(route, APIRoute):
             continue
@@ -474,7 +479,7 @@ def custom_openapi(app: FastAPI) -> dict[str, Any]:  # pyrefly: ignore[explicit-
     del schemas["ValidationError"]
 
     operations_whose_inputs_cannot_fail_validation = _operations_whose_inputs_cannot_fail_validation(app)
-    paths: dict[str, dict[str, dict[str, JsonValue]]] = oas.get("paths", {})
+    paths: dict[PathTemplate, dict[str, dict[str, JsonValue]]] = oas.get("paths", {})
     for path, methods in paths.items():
         for method, op in list(methods.items()):
             if method not in ("get", "put", "post", "delete", "options", "head", "patch", "trace"):
