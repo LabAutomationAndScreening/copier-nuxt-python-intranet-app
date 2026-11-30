@@ -433,6 +433,8 @@ def _inputs_cannot_fail_validation(route: APIRoute) -> bool:
             return False
         if field.field_info.annotation is not str:
             return False
+        if field.field_info.metadata:
+            return False
     return True
 
 

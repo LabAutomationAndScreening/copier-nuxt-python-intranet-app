@@ -1,6 +1,7 @@
 import json
 import random
 from collections.abc import Callable
+from typing import Annotated
 from typing import NoReturn
 from uuid import uuid4
 
@@ -23,6 +24,7 @@ from backend_api.openapi_problem_responses import ProblemExample
 from backend_api.openapi_problem_responses import problem_response
 from fastapi import FastAPI
 from fastapi import HTTPException
+from fastapi import Path
 from fastapi import status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
@@ -207,6 +209,9 @@ def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_paramete
     "path_parameter_type",
     [
         pytest.param(int, id="non-string-type"),
+        pytest.param(
+            Annotated[str, Path(max_length=random.randint(1, 100))], id="string-with-an-arbitrary-length-constraint"
+        ),
     ],
 )
 def test_Given_a_route_whose_only_input_is_a_path_parameter_that_can_fail_validation__When_openapi_schema_generated__Then_it_documents_its_422_as_validation_problem_details(
