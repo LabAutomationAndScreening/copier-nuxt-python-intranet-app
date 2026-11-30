@@ -487,19 +487,19 @@ def _operations_never_answering_unprocessable_content(app: FastAPI) -> set[Opera
     """
     operations: set[OperationKey] = set()
     for route_context in iter_route_contexts(app.routes):
-        route = route_context.original_route
-        if not isinstance(route, APIRoute):
+        if not isinstance(route_context.original_route, APIRoute):
             continue
         if status.HTTP_422_UNPROCESSABLE_CONTENT in route_context.responses:
             continue
         if str(status.HTTP_422_UNPROCESSABLE_CONTENT) in route_context.responses:
             continue
         if _inputs_cannot_fail_validation(route_context):
-            # Starlette's Route allows methods to be None, but APIRoute defaults it to GET
-            assert route.methods is not None, f"Expected APIRoute {route.path_format} to have its methods set"
             path_format = route_context.path_format
-            assert path_format is not None, f"Expected APIRoute {route.path_format} to have a path once included"
-            for method in route.methods:
+            assert path_format is not None, f"Expected APIRoute {route_context.name} to have a path"
+            methods = route_context.methods
+            # Starlette's Route allows methods to be None, but APIRoute defaults it to GET
+            assert methods is not None, f"Expected APIRoute {path_format} to have its methods set"
+            for method in methods:
                 operations.add((path_format, method.lower()))
     return operations
 
