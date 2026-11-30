@@ -185,7 +185,9 @@ def problem_title(status_code: int) -> str:
     """Title a problem with its HTTP status phrase, as RFC 9457 suggests for a problem whose type is about:blank.
 
     A status code HTTPStatus has no phrase for (a route may raise any code, such as 499) gets a generic title instead.
-    The handlers and the problem examples documented in the OpenAPI schema both title problems through this, so
+    The phrase is the running Python's: 3.13 moved 413, 414, 416 and 422 to RFC 9110's wording ("Unprocessable
+    Content" rather than 3.12's "Unprocessable Entity"), so those titles change with a Python upgrade. RFC 9457 tells
+    clients not to parse a title, so nothing pins the older wording. The handlers and the problem examples documented in the OpenAPI schema both title problems through this, so
     the documented examples state the same title as the responses routes actually send.
     """
     try:
