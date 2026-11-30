@@ -179,7 +179,8 @@ def test_Given_a_route_declaring_a_422_with_no_content__When_openapi_schema_gene
     }
 
 
-# The path is arbitrary: any route that documents a problem and raises it works.
+# Arbitrary in every respect: any path, and any method (the test uses GET), works for a route that documents a problem
+# and raises it.
 _DOCUMENTED_PROBLEM_ROUTE = "/widgets"
 
 
