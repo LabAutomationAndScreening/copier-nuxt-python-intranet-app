@@ -475,6 +475,8 @@ def _operations_whose_inputs_cannot_fail_validation(app: FastAPI) -> set[Operati
     for route in app.routes:
         if not isinstance(route, APIRoute):
             continue
+        if status.HTTP_422_UNPROCESSABLE_CONTENT in route.responses:
+            continue
         if _inputs_cannot_fail_validation(route):
             # Starlette's Route allows methods to be None, but APIRoute defaults it to GET
             assert route.methods is not None, f"Expected APIRoute {route.path_format} to have its methods set"
