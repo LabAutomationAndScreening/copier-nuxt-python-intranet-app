@@ -397,7 +397,9 @@ class TestExceptionHandlers:
         assert response.status_code == expected_status_code
         assert json.loads(problem.detail) == expected_detail
 
-    def test_Given_route_mocked_to_raise_a_422_http_exception__Then_the_problem_lists_no_validation_issues(self):
+    def test_Given_route_mocked_to_raise_a_422_http_exception__Then_the_problem_is_titled_with_its_status_phrase__and_lists_no_validation_issues(
+        self,
+    ):
         expected_detail = str(uuid4())
         _make_the_arbitrary_route_raise(
             self.mocker, HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=expected_detail)
@@ -410,6 +412,7 @@ class TestExceptionHandlers:
 
         assert status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         problem = ValidationProblemDetails.model_validate(body)
+        assert problem.title == HTTPStatus(status.HTTP_422_UNPROCESSABLE_CONTENT).phrase
         assert problem.detail == expected_detail
         assert problem.errors == []
 
