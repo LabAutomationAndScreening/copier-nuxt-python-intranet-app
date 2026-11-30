@@ -2,28 +2,40 @@ import json
 import logging
 from collections.abc import Awaitable
 from collections.abc import Callable
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
 from typing import Any
+from typing import get_args
 from urllib.parse import quote
 
 import structlog
 from fastapi import FastAPI
 from fastapi import Request
+from fastapi import params
 from fastapi import status
+from fastapi.dependencies.models import Dependant
+from fastapi.dependencies.utils import get_flat_params
+from fastapi.dependencies.utils import get_validation_alias
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
+from fastapi.routing import RouteContext
+from fastapi.routing import iter_route_contexts
 from pydantic import BaseModel
 from pydantic import Field
 from pydantic import JsonValue
+from pydantic.fields import FieldInfo
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import ErrorDetails
+from starlette.convertors import StringConvertor
 from starlette.exceptions import HTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
+from starlette.routing import compile_path
 from uuid_utils import uuid7
 
 from .camel_case_model import CamelCaseModel
@@ -378,14 +390,13 @@ def _add_problem_schemas(schemas: dict[str, dict[str, JsonValue]]) -> None:
     _ = schemas.setdefault(ValidationProblemDetails.__name__, validation_problem_schema)
 
 
-def _documents_problem_json(response: JsonValue) -> bool:
+def _documents_problem_json(response: dict[str, JsonValue]) -> bool:
     """Whether an operation's response is already documented as problem details.
 
     FastAPI documents the 422 it generates as application/json. A 422 a route declares with problem_response() is
     already application/problem+json, with the route's own description and examples, which replacing it would lose.
     A 422 a route declares with no content (just a description) documents no body at all, so FastAPI adds none.
     """
-    assert isinstance(response, dict), f"Expected the response object to be a dict, got {type(response)}"
     content = response.get("content")
     if not isinstance(content, dict):
         return False
@@ -394,20 +405,34 @@ def _documents_problem_json(response: JsonValue) -> bool:
     return False
 
 
-def _document_error_responses(responses: dict[str, JsonValue]) -> None:
-    """Document the problem details an operation can answer with, beyond the responses its route declares.
+def _document_unprocessable_content(responses: dict[str, JsonValue], *, can_answer_unprocessable_content: bool) -> None:
+    """Document the 422 an operation can answer with, or drop the one FastAPI generated for an operation that can't.
 
-    FastAPI adds a 422 to every operation that validates its input, unless the route declares its own; FastAPI's is
-    replaced with the ValidationProblemDetails the validation handler actually sends. Every operation can also fail
-    with a 500, and Kiota wants a `default` catch-all; no route declares either, so both are added.
+    FastAPI adds a 422 to every operation that validates its input, unless the route declares its own. Kept, the 422's
+    content is replaced with the ValidationProblemDetails the validation handler actually sends, while the rest of a
+    422 the route declares (its description, say) stays as declared; a 422 the route declares with problem_response()
+    already documents problem details, with its own description and examples, so it stays as is.
     """
     unprocessable_content = str(status.HTTP_422_UNPROCESSABLE_CONTENT)
-    if unprocessable_content in responses:
-        if not _documents_problem_json(responses[unprocessable_content]):
-            responses[unprocessable_content] = {
-                "description": "Validation Error",
-                "content": {PROBLEM_JSON_MEDIA_TYPE: {"schema": _schema_ref(ValidationProblemDetails)}},
-            }
+    if unprocessable_content not in responses:
+        return
+    if not can_answer_unprocessable_content:
+        del responses[unprocessable_content]
+        return
+    response = responses[unprocessable_content]
+    assert isinstance(response, dict), f"Expected the response object to be a dict, got {type(response)}"
+    if _documents_problem_json(response):
+        return
+    response["content"] = {PROBLEM_JSON_MEDIA_TYPE: {"schema": _schema_ref(ValidationProblemDetails)}}
+
+
+def _document_error_responses(responses: dict[str, JsonValue], *, can_answer_unprocessable_content: bool) -> None:
+    """Document the problem details an operation can answer with, beyond the responses its route declares.
+
+    Every operation can also fail with a 500, and Kiota wants a `default` catch-all; no route declares either, so both
+    are added.
+    """
+    _document_unprocessable_content(responses, can_answer_unprocessable_content=can_answer_unprocessable_content)
     _ = responses.setdefault(
         str(status.HTTP_500_INTERNAL_SERVER_ERROR),
         {
@@ -421,10 +446,156 @@ def _document_error_responses(responses: dict[str, JsonValue]) -> None:
     )
 
 
+def _path_parameter_cannot_fail(field_info: params.Path, *, name: str, path_convertors: Mapping[str, object]) -> bool:
+    """Whether a path parameter is valid whatever the matched path segment holds.
+
+    A path parameter is always present once the route matches, and validating it as a plain `str` can't fail, as long
+    as the route's path leaves it to the default string converter: any other converter (`{thing_id:int}`) hands
+    validation an int, float or UUID, which a `str` field rejects. `name` is the one FastAPI reads the value under (its
+    validation alias, else its alias); a name that matches no segment of the path is never supplied, so it fails.
+    """
+    if field_info.annotation is not str:
+        return False
+    if name not in path_convertors:
+        return False
+    if isinstance(path_convertors[name], StringConvertor):
+        return True
+    return False
+
+
+def _parameter_outside_the_path_cannot_fail(field_info: FieldInfo) -> bool:
+    """Whether a parameter read from the query string, a header or a cookie is valid whatever is sent.
+
+    It fails when it is required and left out, so only an optional one validated as `str` or `str | None` can't fail:
+    left out, it takes its default.
+    """
+    if field_info.is_required():
+        return False
+    if field_info.annotation is str:
+        return True
+    if field_info.annotation == str | None:
+        return True
+    return False
+
+
+def _takes_a_parameter_model(dependant: Dependant) -> bool:
+    """Whether a route or any of its dependencies reads a query, header or cookie parameter model.
+
+    This reads each dependant's own parameters, before get_flat_params() swaps a model for its fields: a model with no
+    fields leaves nothing behind once swapped.
+    """
+    dependants = [dependant]
+    while len(dependants) > 0:
+        current = dependants.pop()
+        for field in [*current.query_params, *current.header_params, *current.cookie_params]:
+            if _names_a_model(field.field_info.annotation):
+                return True
+        dependants.extend(current.dependencies)
+    return False
+
+
+def _names_a_model(annotation: object) -> bool:
+    """Whether an annotation is a pydantic model or holds one, as `Model | None` does.
+
+    FastAPI unwraps `Model | None` before swapping the model for its fields, so a model anywhere in the annotation
+    counts.
+    """
+    if isinstance(annotation, type):
+        if issubclass(annotation, BaseModel):
+            return True
+        return False
+    for argument in get_args(annotation):
+        if _names_a_model(argument):
+            return True
+    return False
+
+
+# TODO: if inferring this keeps missing ways an input can fail, fall back to an explicit opt-out instead: a route marks
+# itself through openapi_extra (e.g. {"x-no-validation-error": True}), which FastAPI merges into the generated
+# operation, and custom_openapi() drops the marker and the 422 for marked operations only. That would replace this
+# inference and its reliance on FastAPI internals (iter_route_contexts, get_flat_params, get_validation_alias, the
+# Dependant tree's parameter lists, and Starlette's compile_path).
+def _inputs_cannot_fail_validation(route_context: RouteContext) -> bool:
+    """Whether every value a route validates, including its dependencies' parameters, is valid whatever is sent.
+
+    A request body can always fail, if only by being malformed JSON. A path parameter can't fail when it is a plain
+    `str` its route's path doesn't convert, and a parameter from elsewhere in the request only when it is an optional
+    plain string. Any constraint or validator attached through `Annotated` (a length limit, a pattern, an
+    AfterValidator) lands in the field's metadata and can fail, even one that leaves the parameter's OpenAPI schema a
+    plain string, which is why this reads the route's dependant rather than the generated schema.
+
+    A parameter model (`Annotated[Filters, Query()]`, or `Filters | None`) keeps the 422 whatever its fields:
+    get_flat_params() swaps every model for the model's own fields, which drops the model-level rules that can reject
+    input its fields don't show (`extra="forbid"`, a model validator), so models are looked for before that swap.
+    TODO: a model of only optional plain-string fields with no model-level rules can't fail either, yet keeps its 422.
+    Telling it apart means checking every rule a model can carry, so keeping the 422 for every model is the
+    conservative choice until such a model is common enough to be worth that.
+    """
+    if route_context.body_field is not None:
+        return False
+    path = route_context.path
+    assert path is not None, f"Expected APIRoute {route_context.name} to have a path"
+    _, _, path_convertors = compile_path(path)
+    if _takes_a_parameter_model(route_context.dependant):
+        return False
+    for field in get_flat_params(route_context.dependant):
+        field_info = field.field_info
+        if len(field_info.metadata) > 0:
+            return False
+        if isinstance(field_info, params.Path):
+            if not _path_parameter_cannot_fail(
+                field_info, name=get_validation_alias(field), path_convertors=path_convertors
+            ):
+                return False
+        elif not _parameter_outside_the_path_cannot_fail(field_info):
+            return False
+    return True
+
+
+type PathTemplate = str
+type LowercaseHttpMethod = str
+type OperationKey = tuple[PathTemplate, LowercaseHttpMethod]
+
+
+def _operations_never_answering_unprocessable_content(app: FastAPI) -> set[OperationKey]:
+    """Find the operations whose 422 FastAPI generated, but whose inputs can never fail validation.
+
+    A route that declares its own 422 is left out even when its inputs can't fail: it raises that 422 itself, after
+    checking its input on its own.
+
+    `app.routes` holds a single entry for each router passed to include_router(), so the routes are read through
+    iter_route_contexts(), which expands each router into its routes with their prefixed paths, as get_openapi() does.
+    Each route's responses and dependencies are read from its context too, since the context adds those passed to
+    include_router() to the route's own.
+    """
+    operations: set[OperationKey] = set()
+    for route_context in iter_route_contexts(app.routes):
+        if not isinstance(route_context.original_route, APIRoute):
+            continue
+        if status.HTTP_422_UNPROCESSABLE_CONTENT in route_context.responses:
+            continue
+        if str(status.HTTP_422_UNPROCESSABLE_CONTENT) in route_context.responses:
+            continue
+        if _inputs_cannot_fail_validation(route_context):
+            path_format = route_context.path_format
+            assert path_format is not None, f"Expected APIRoute {route_context.name} to have a path"
+            methods = route_context.methods
+            # Starlette's Route allows methods to be None, but APIRoute defaults it to GET
+            assert methods is not None, f"Expected APIRoute {path_format} to have its methods set"
+            for method in methods:
+                operations.add((path_format, method.lower()))
+    return operations
+
+
 def custom_openapi(app: FastAPI) -> dict[str, Any]:  # pyrefly: ignore[explicit-any] # this wraps FastAPI's get_openapi(), which is annotated as returning dict[str, Any]
     """Modify the OpenAPI schema to be more explicit about the generic errors that any route can throw.
 
     This helps with codegen tools such as Kiota.
+
+    An operation whose inputs can never fail validation (no body, path parameters that are plain strings left to the
+    default path converter, and only optional plain-string parameters elsewhere) documents no 422, since it never sends
+    one. A route that checks its input itself and raises a 422 declares that response with problem_response(), which
+    keeps it documented.
     """
     if app.openapi_schema is not None:  # don't regenerate the schema on subsequent API calls if it's already been done
         return app.openapi_schema
@@ -449,8 +620,9 @@ def custom_openapi(app: FastAPI) -> dict[str, Any]:  # pyrefly: ignore[explicit-
     del schemas["HTTPValidationError"]
     del schemas["ValidationError"]
 
-    paths: dict[str, dict[str, dict[str, JsonValue]]] = oas.get("paths", {})
-    for methods in paths.values():
+    operations_never_answering_unprocessable_content = _operations_never_answering_unprocessable_content(app)
+    paths: dict[PathTemplate, dict[str, dict[str, JsonValue]]] = oas.get("paths", {})
+    for path, methods in paths.items():
         for method, op in list(methods.items()):
             if method not in ("get", "put", "post", "delete", "options", "head", "patch", "trace"):
                 continue  # pragma: no cover # Most schemas we create will only have those types of methods, so this line will never be hit.  But there are others that are possible (it seems), such as summary/description/servers
@@ -459,7 +631,10 @@ def custom_openapi(app: FastAPI) -> dict[str, Any]:  # pyrefly: ignore[explicit-
             )
             responses = op["responses"]
             assert isinstance(responses, dict), f"Expected the responses object to be a dict, got {type(responses)}"
-            _document_error_responses(responses)
+            _document_error_responses(
+                responses,
+                can_answer_unprocessable_content=(path, method) not in operations_never_answering_unprocessable_content,
+            )
 
     collapse_nullable_anyof(oas)
 
