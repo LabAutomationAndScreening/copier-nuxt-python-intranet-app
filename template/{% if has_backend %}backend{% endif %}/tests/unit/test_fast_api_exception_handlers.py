@@ -210,6 +210,27 @@ class TestWhenOpenapiSchemaGenerated:
         assert "default" in responses
         assert _UNPROCESSABLE_CONTENT not in responses
 
+    def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_declaring_an_arbitrary_catch_all_error_response__Then_it_keeps_that_response_and_documents_no_422(
+        self,
+    ):
+        catch_all_key = random.choice(("default", "4XX"))
+        description = str(uuid4())
+        route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+        @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER, responses={catch_all_key: {"description": description}})
+        def declared(thing_id: str) -> None:
+            pass
+
+        register_exception_handlers(route_app)
+
+        schema = route_app.openapi()
+
+        responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+
+        assert responses[catch_all_key]["description"] == description
+        assert str(status.HTTP_500_INTERNAL_SERVER_ERROR) in responses
+        assert _UNPROCESSABLE_CONTENT not in responses
+
     def test_Given_an_app_whose_only_route_takes_only_an_unconstrained_string_path_parameter__Then_its_components_hold_neither_of_the_validation_schemas_fastapi_generates(
         self,
     ):
