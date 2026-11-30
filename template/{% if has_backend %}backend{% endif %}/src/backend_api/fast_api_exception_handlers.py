@@ -172,7 +172,10 @@ def problem_title(status_code: int) -> str:
     The handlers and the problem examples documented in the OpenAPI schema both title problems through this, so
     the documented examples state the same title as the responses routes actually send.
     """
-    return HTTPStatus(status_code).phrase
+    try:
+        return HTTPStatus(status_code).phrase
+    except ValueError:
+        return "HTTP Error"
 
 
 def _problem(*, title: str, status_code: int, detail: str, occurrence: _Occurrence, exc_type: str) -> ProblemDetails:

@@ -44,6 +44,11 @@ def _random_error_status_code() -> int:
     )
 
 
+def _random_error_status_code_http_status_does_not_name() -> int:
+    named_codes = {member.value for member in HTTPStatus}
+    return random.choice([code for code in range(400, 600) if code not in named_codes])
+
+
 # The route is arbitrary in every respect: any route that takes a boolean query parameter would do, and this is one
 # every app from the template has. So is everything else the tests use about it: its path, its method, the boolean
 # parameter they send, and the method it does not answer. A test that needs the route to fail makes its response
@@ -396,6 +401,24 @@ class TestExceptionHandlers:
 
         assert response.status_code == expected_status_code
         assert json.loads(problem.detail) == expected_detail
+
+    def test_Given_route_mocked_to_raise_an_http_exception_with_a_status_code_http_status_does_not_name__Then_the_problem_keeps_that_status__and_is_titled_HTTP_Error(
+        self,
+    ):
+        expected_status_code = _random_error_status_code_http_status_does_not_name()
+        expected_detail = str(uuid4())
+        _make_the_arbitrary_route_raise(
+            self.mocker, HTTPException(status_code=expected_status_code, detail=expected_detail)
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        problem = ProblemDetails.model_validate(response.json())
+
+        assert response.status_code == expected_status_code
+        assert problem.status == expected_status_code
+        assert problem.title == "HTTP Error"
+        assert problem.detail == expected_detail
 
     def test_Given_route_mocked_to_raise_a_422_http_exception__Then_the_problem_is_titled_with_its_status_phrase__and_lists_no_validation_issues(
         self,
