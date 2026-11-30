@@ -128,8 +128,9 @@ def _app_with_a_route_leaving_its_422_to_fastapi() -> FastAPI:
 # Arbitrary in every respect: any path with a single parameter, and any method (the tests use GET, and POST for a
 # route that also takes a body), works.
 _ROUTE_WITH_ONE_PATH_PARAMETER = "/things/{thing_id}"
-# Arbitrary in every respect: any prefix works.
+# Arbitrary in every respect: any prefixes work.
 _ROUTER_PREFIX = "/router"
+_NESTED_ROUTER_PREFIX = "/nested"
 
 
 class TestWhenOpenapiSchemaGenerated:
@@ -242,6 +243,30 @@ class TestWhenOpenapiSchemaGenerated:
 
         assert _UNPROCESSABLE_CONTENT in responses
         assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+
+    def test_Given_a_route_on_a_nested_router_whose_only_input_is_an_unconstrained_string_path_parameter__Then_it_documents_no_422(
+        self,
+    ):
+        route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+        outer_router = APIRouter()
+        nested_router = APIRouter()
+
+        @nested_router.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
+        def unconstrained(thing_id: str) -> None:
+            pass
+
+        outer_router.include_router(nested_router, prefix=_NESTED_ROUTER_PREFIX)
+        route_app.include_router(outer_router, prefix=_ROUTER_PREFIX)
+        register_exception_handlers(route_app)
+
+        schema = route_app.openapi()
+
+        responses = schema["paths"][f"{_ROUTER_PREFIX}{_NESTED_ROUTER_PREFIX}{_ROUTE_WITH_ONE_PATH_PARAMETER}"]["get"][
+            "responses"
+        ]
+
+        assert str(status.HTTP_500_INTERNAL_SERVER_ERROR) in responses
+        assert _UNPROCESSABLE_CONTENT not in responses
 
     def test_Given_a_route_whose_only_own_input_is_an_unconstrained_string_path_parameter_on_a_router_included_with_a_dependency_taking_an_integer_query_parameter__Then_it_documents_its_422_as_validation_problem_details(
         self,
