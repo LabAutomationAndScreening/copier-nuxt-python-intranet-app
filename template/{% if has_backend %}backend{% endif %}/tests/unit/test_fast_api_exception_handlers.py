@@ -29,6 +29,7 @@ from fastapi import status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.testclient import TestClient
+from pydantic import AfterValidator
 from pydantic import Field
 from pytest_mock import MockerFixture
 
@@ -212,6 +213,7 @@ def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_paramete
         pytest.param(
             Annotated[str, Path(max_length=random.randint(1, 100))], id="string-with-an-arbitrary-length-constraint"
         ),
+        pytest.param(Annotated[str, AfterValidator(lambda value: value)], id="string-with-an-arbitrary-validator"),
     ],
 )
 def test_Given_a_route_whose_only_input_is_a_path_parameter_that_can_fail_validation__When_openapi_schema_generated__Then_it_documents_its_422_as_validation_problem_details(
