@@ -595,6 +595,43 @@ class TestWhenOpenapiSchemaGenerated:
         assert _UNPROCESSABLE_CONTENT in responses
         assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
 
+    def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_read_through_a_validation_alias_naming_its_path_segment__Then_it_documents_no_422(
+        self,
+    ):
+        route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+        @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
+        def aliased(thing_id: Annotated[str, Path(alias=str(uuid4()), validation_alias="thing_id")]) -> None:
+            pass
+
+        register_exception_handlers(route_app)
+        responses_fastapi_generates = _responses_fastapi_generates(route_app, path=_ROUTE_WITH_ONE_PATH_PARAMETER)
+        assert _UNPROCESSABLE_CONTENT in responses_fastapi_generates
+
+        schema = route_app.openapi()
+
+        responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+
+        assert _UNPROCESSABLE_CONTENT not in responses
+
+    def test_Given_a_route_whose_only_input_is_an_unconstrained_string_path_parameter_naming_no_segment_of_its_path__Then_it_documents_its_422_as_validation_problem_details(
+        self,
+    ):
+        route_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+        @route_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)
+        def never_supplied(unmatched: Annotated[str, Path()]) -> None:
+            pass
+
+        register_exception_handlers(route_app)
+
+        schema = route_app.openapi()
+
+        responses = schema["paths"][_ROUTE_WITH_ONE_PATH_PARAMETER]["get"]["responses"]
+
+        assert _UNPROCESSABLE_CONTENT in responses
+        assert responses[_UNPROCESSABLE_CONTENT]["content"] == _VALIDATION_PROBLEM_DETAILS_CONTENT
+
     def test_Given_a_route_whose_only_own_input_is_an_unconstrained_string_path_parameter_and_whose_dependency_takes_only_an_optional_unconstrained_string_query_parameter__Then_it_documents_no_422(
         self,
     ):

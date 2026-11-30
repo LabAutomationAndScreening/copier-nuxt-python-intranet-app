@@ -2,6 +2,7 @@ import json
 import logging
 from collections.abc import Awaitable
 from collections.abc import Callable
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
@@ -15,6 +16,7 @@ from fastapi import params
 from fastapi import status
 from fastapi.dependencies.models import Dependant
 from fastapi.dependencies.utils import get_flat_params
+from fastapi.dependencies.utils import get_validation_alias
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
@@ -443,16 +445,19 @@ def _document_error_responses(responses: dict[str, JsonValue], *, can_answer_unp
     )
 
 
-def _path_parameter_cannot_fail(field_info: params.Path, *, convertor: object) -> bool:
+def _path_parameter_cannot_fail(field_info: params.Path, *, name: str, path_convertors: Mapping[str, object]) -> bool:
     """Whether a path parameter is valid whatever the matched path segment holds.
 
     A path parameter is always present once the route matches, and validating it as a plain `str` can't fail, as long
     as the route's path leaves it to the default string converter: any other converter (`{thing_id:int}`) hands
-    validation an int, float or UUID, which a `str` field rejects.
+    validation an int, float or UUID, which a `str` field rejects. `name` is the one FastAPI reads the value under (its
+    validation alias, else its alias); a name that matches no segment of the path is never supplied, so it fails.
     """
     if field_info.annotation is not str:
         return False
-    if isinstance(convertor, StringConvertor):
+    if name not in path_convertors:
+        return False
+    if isinstance(path_convertors[name], StringConvertor):
         return True
     return False
 
@@ -523,7 +528,9 @@ def _inputs_cannot_fail_validation(route_context: RouteContext) -> bool:
         if len(field_info.metadata) > 0:
             return False
         if isinstance(field_info, params.Path):
-            if not _path_parameter_cannot_fail(field_info, convertor=path_convertors[field.alias]):
+            if not _path_parameter_cannot_fail(
+                field_info, name=get_validation_alias(field), path_convertors=path_convertors
+            ):
                 return False
         elif not _parameter_outside_the_path_cannot_fail(field_info):
             return False
