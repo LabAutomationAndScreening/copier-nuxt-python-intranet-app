@@ -431,7 +431,8 @@ def _inputs_cannot_fail_validation(route: APIRoute) -> bool:
     """Whether every value the route validates, including its dependencies' parameters, is valid whatever is sent.
 
     A request body can always fail, if only by being malformed JSON. A path parameter is always present once the route
-    matches, and validating it as a plain `str` can't fail. Any constraint or validator attached through `Annotated`
+    matches, and validating it as a plain `str` can't fail. An optional parameter read from elsewhere in the request
+    (the query string, a header, a cookie) is validated as `str | None`, which can't fail either. Any constraint or validator attached through `Annotated`
     (a length limit, a pattern, an AfterValidator) lands in the field's metadata and can fail, even one that leaves
     the parameter's OpenAPI schema a plain string, which is why this reads the route rather than the generated schema.
     """
@@ -443,7 +444,7 @@ def _inputs_cannot_fail_validation(route: APIRoute) -> bool:
                 return False
         elif field.field_info.annotation is not str:
             return False
-        if field.field_info.metadata:
+        if len(field.field_info.metadata) > 0:
             return False
     return True
 
@@ -459,6 +460,8 @@ def _operations_whose_inputs_cannot_fail_validation(app: FastAPI) -> set[Operati
         if not isinstance(route, APIRoute):
             continue
         if _inputs_cannot_fail_validation(route):
+            # Starlette's Route allows methods to be None, but APIRoute defaults it to GET
+            assert route.methods is not None, f"Expected APIRoute {route.path_format} to have its methods set"
             for method in route.methods:
                 operations.add((route.path_format, method.lower()))
     return operations
