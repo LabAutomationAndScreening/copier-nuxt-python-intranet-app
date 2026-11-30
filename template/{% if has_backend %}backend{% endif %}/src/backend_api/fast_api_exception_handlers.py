@@ -491,6 +491,10 @@ def _takes_a_parameter_model(dependant: Dependant) -> bool:
     return False
 
 
+# TODO: if inferring this keeps missing ways an input can fail, fall back to an explicit opt-out instead: a route marks
+# itself through openapi_extra (e.g. {"x-no-validation-error": True}), which FastAPI merges into the generated
+# operation, and custom_openapi() drops the marker and the 422 for marked operations only. That would replace this
+# inference and its reliance on FastAPI internals (iter_route_contexts, get_flat_params, compile_path).
 def _inputs_cannot_fail_validation(route_context: RouteContext) -> bool:
     """Whether every value a route validates, including its dependencies' parameters, is valid whatever is sent.
 
