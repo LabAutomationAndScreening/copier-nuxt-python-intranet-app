@@ -36,7 +36,6 @@ from .spy_helpers import logged_message
 from .status_code_helpers import random_error_status_code_http_status_does_not_name
 from .status_code_helpers import random_error_status_code_http_status_names
 
-
 # The route is arbitrary in every respect: any route that takes a boolean query parameter would do, and this is one
 # every app from the template has. So is everything else the tests use about it: its path, its method, the boolean
 # parameter they send, and the method it does not answer. A test that needs the route to fail makes its response
