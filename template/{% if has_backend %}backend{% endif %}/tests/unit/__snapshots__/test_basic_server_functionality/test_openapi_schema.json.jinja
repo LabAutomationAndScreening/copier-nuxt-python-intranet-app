@@ -382,7 +382,7 @@
           "detail": {
             "description": "What is wrong with the value, in words a person can act on.",
             "examples": [
-              "Input should be a valid integer, unable to parse string as an integer"
+              "Input should be a valid boolean, unable to interpret input"
             ],
             "title": "Detail",
             "type": "string"
@@ -390,7 +390,7 @@
           "code": {
             "description": "A machine-readable reason for the issue, from Pydantic's error types; more may be added.",
             "examples": [
-              "int_parsing"
+              "bool_parsing"
             ],
             "title": "Code",
             "type": "string"
@@ -432,6 +432,25 @@
       },
       "ValidationProblemDetails": {
         "description": "RFC 9457 problem details for a request that failed validation, listing each invalid value.",
+        "examples": [
+          {
+            "detail": "prependV: Input should be a valid boolean, unable to interpret input",
+            "errorType": "RequestValidationError",
+            "errors": [
+              {
+                "code": "bool_parsing",
+                "detail": "Input should be a valid boolean, unable to interpret input",
+                "in": "query",
+                "parameter": "prependV"
+              }
+            ],
+            "instance": "/api/healthcheck",
+            "status": 422,
+            "title": "Validation Error",
+            "traceId": "0193b5e2-4c1f-7a8d-9e3b-2f6c8d1a5b74",
+            "type": "about:blank"
+          }
+        ],
         "properties": {
           "type": {
             "default": "about:blank",
