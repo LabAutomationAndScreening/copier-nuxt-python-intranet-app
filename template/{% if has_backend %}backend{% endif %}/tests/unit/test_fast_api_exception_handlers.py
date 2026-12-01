@@ -171,8 +171,6 @@ class TestWhenOpenapiSchemaGenerated:
     def test_Given_a_route_with_parameters__Then_its_422_is_documented_as_validation_problem_details_with_no_example_of_its_own(
         self,
     ):
-        app.openapi_schema = None  # reset the cache other tests populate
-
         schema = app.openapi()
 
         responses = schema["paths"][_ARBITRARY_ROUTE][_ARBITRARY_ROUTE_METHOD.lower()]["responses"]
@@ -805,7 +803,6 @@ def test_Given_a_route_documenting_a_problem_by_named_examples__When_the_route_r
 
 
 def test_Given_the_validation_problem_details_schema_example__When_its_request_is_sent__Then_the_response_body_is_the_example_apart_from_its_trace_id():
-    app.openapi_schema = None  # reset the cache other tests populate
     (documented_example,) = app.openapi()["components"]["schemas"][ValidationProblemDetails.__name__]["examples"]
     documented = ValidationProblemDetails.model_validate(documented_example)
     (documented_issue,) = documented.errors
