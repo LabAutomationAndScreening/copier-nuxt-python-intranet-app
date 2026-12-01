@@ -508,6 +508,10 @@ jobs:
         # runner reaches the NodePort correctly. We use 0 agents so pods always land on the
         # server node, making the @server:0 mapping deterministic.
         # Locally (Rancher Desktop) NodePorts are on localhost directly; none of this is needed.
+        # Two bundled k3s components are disabled because the chart uses neither and each made this job flaky. The
+        # cloud controller manager can start before k3s grants it RBAC, exit, and take k3s down with it, over and over;
+        # it only runs ServiceLB for LoadBalancer Services. Traefik's LoadBalancer Service takes two random NodePorts,
+        # which can land on the chart's own and fail the install with "provided port is already allocated".
         uses: AbsaOSS/k3d-action@{% endraw %}{{ gha_absaoss_k3d }}{% raw %}
         with:
           cluster-name: e2e
@@ -516,6 +520,8 @@ jobs:
             --agents 0
             --port {% endraw %}{{ frontend_nodeport_number }}{% raw %}:{% endraw %}{{ frontend_nodeport_number }}{% raw %}@server:0
             --port {% endraw %}{{ backend_nodeport_number }}{% raw %}:{% endraw %}{{ backend_nodeport_number }}{% raw %}@server:0
+            --k3s-arg '--disable-cloud-controller@server:*'
+            --k3s-arg '--disable=traefik@server:*'
 
       - name: Setup Helm
         if: env.RUN_JOB == 'true'
@@ -591,6 +597,10 @@ jobs:
       - name: Diagnose rollout failure - logs
         if: ${{ failure() && steps.rollout.outcome == 'failure' }}
         run: kubectl -n app logs deploy/e2e-{% endraw %}{{ repo_name }}{% raw %} --all-containers --tail=100 --ignore-errors || true
+      - name: Diagnose failure - services
+        # on any failure, not only a rollout's: an install refused for an allocated NodePort is diagnosed by what holds it
+        if: ${{ failure() && env.RUN_JOB == 'true' }}
+        run: kubectl get services --all-namespaces -o wide || true
 
       - name: E2E Test # TODO: add more than just smoke test
         if: env.RUN_JOB == 'true'
