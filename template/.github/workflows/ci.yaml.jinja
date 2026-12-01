@@ -542,13 +542,44 @@ jobs:
           echo "Runner IP: $RUNNER_IP"
           echo "RUNNER_IP=$RUNNER_IP" >> $GITHUB_ENV
 
+      - name: Wait for the k3d API server and node
+        if: env.RUN_JOB == 'true'
+        # Creating the cluster returns once the server container logs that k3s started, which can be before the API server
+        # answers: kubectl then fails with "the server is currently unable to handle the request". So poll its readiness
+        # endpoint first, printing which of its checks failed if it never becomes ready. `kubectl wait` also fails at
+        # once with "no matching resources" if the node has not registered yet, rather than waiting for it.
+        run: |
+          api_ready=false
+          for attempt in $(seq 1 30); do
+            if kubectl get --raw=/readyz --request-timeout=5s > /dev/null 2>&1; then
+              echo "API server ready after $attempt attempt(s)"
+              api_ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$api_ready" != true ]; then
+            echo "API server still not ready after 30 attempts, 2 seconds apart"
+            kubectl get --raw='/readyz?verbose' --request-timeout=5s
+            exit 1
+          fi
+          node_registered=false
+          for attempt in $(seq 1 15); do
+            if [ -n "$(kubectl get nodes -o name --request-timeout=5s 2>/dev/null)" ]; then
+              node_registered=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$node_registered" != true ]; then
+            echo "no node registered after 15 attempts, 2 seconds apart"
+            exit 1
+          fi
+          kubectl wait --for=condition=Ready node --all --timeout=60s
+
       - name: Create app namespace
         if: env.RUN_JOB == 'true'
         run: kubectl create ns app
-
-      - name: Wait for k3d node ready
-        if: env.RUN_JOB == 'true'
-        run: kubectl wait --for=condition=Ready node --all --timeout=60s
 
       - name: Import images into k3d
         if: env.RUN_JOB == 'true'
