@@ -47,12 +47,12 @@ from .openapi_schema_simplifier import collapse_nullable_anyof
 logger = logging.getLogger(__name__)
 
 
-_LOWEST_STATUS_CODE = 100
-_HIGHEST_STATUS_CODE = 599
+LOWEST_STATUS_CODE = 100
+HIGHEST_STATUS_CODE = 599
 _HTTP_STATUS_SCHEMA: dict[str, JsonValue] = {
     "format": "int32",
-    "minimum": _LOWEST_STATUS_CODE,
-    "maximum": _HIGHEST_STATUS_CODE,
+    "minimum": LOWEST_STATUS_CODE,
+    "maximum": HIGHEST_STATUS_CODE,
 }
 
 
@@ -227,7 +227,7 @@ async def _bind_trace_id(request: Request, call_next: Callable[[Request], Awaita
 class NotAStatusCodeError(ValueError):
     def __init__(self, status_code: int) -> None:
         super().__init__(
-            f"{status_code} is not an HTTP status code: they range from {_LOWEST_STATUS_CODE} to {_HIGHEST_STATUS_CODE}"
+            f"{status_code} is not an HTTP status code: they range from {LOWEST_STATUS_CODE} to {HIGHEST_STATUS_CODE}"
         )
 
 
@@ -245,9 +245,9 @@ def problem_title(status_code: int) -> str:
     clients not to parse a title, so nothing pins the older wording. The handlers and the problem examples documented in the OpenAPI schema both title problems through this, so
     the documented examples state the same title as the responses routes actually send.
     """
-    if status_code < _LOWEST_STATUS_CODE:
+    if status_code < LOWEST_STATUS_CODE:
         raise NotAStatusCodeError(status_code)
-    if status_code > _HIGHEST_STATUS_CODE:
+    if status_code > HIGHEST_STATUS_CODE:
         raise NotAStatusCodeError(status_code)
     try:
         return HTTPStatus(status_code).phrase

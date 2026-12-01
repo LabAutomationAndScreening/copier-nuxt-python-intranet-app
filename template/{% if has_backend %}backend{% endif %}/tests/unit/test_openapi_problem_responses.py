@@ -3,6 +3,8 @@ from http import HTTPStatus
 from uuid import uuid4
 
 import pytest
+from backend_api.fast_api_exception_handlers import HIGHEST_STATUS_CODE
+from backend_api.fast_api_exception_handlers import LOWEST_STATUS_CODE
 from backend_api.fast_api_exception_handlers import UNNAMED_STATUS_PROBLEM_TITLE
 from backend_api.fast_api_exception_handlers import NotAStatusCodeError
 from backend_api.fast_api_exception_handlers import ValidationProblemDetails
@@ -60,7 +62,7 @@ def test_Given_status_description_and_instance__Then_example_is_synthesized_from
     assert example["instance"] == instance
 
 
-def test_Given_a_status_code_http_status_does_not_name__Then_example_is_given_the_generic_title() -> None:
+def test_When_a_status_code_http_status_does_not_name_is_documented__Then_example_is_given_the_generic_title() -> None:
     status_code = random_error_status_code_http_status_does_not_name()
 
     example = problem_response(status_code, str(uuid4()), instance=_random_instance())[status_code]["content"][
@@ -71,18 +73,40 @@ def test_Given_a_status_code_http_status_does_not_name__Then_example_is_given_th
     assert example["title"] == UNNAMED_STATUS_PROBLEM_TITLE
 
 
-def test_Given_a_status_code_below_the_status_code_range__Then_documenting_it_raises_naming_the_code() -> None:
-    status_code = random.randint(0, 99)
-
+@pytest.mark.parametrize(
+    "status_code",
+    [
+        pytest.param(random.randint(0, LOWEST_STATUS_CODE - 1), id="arbitrary-below-the-range"),
+        pytest.param(LOWEST_STATUS_CODE - 1, id="highest-below-the-range"),
+        pytest.param(HIGHEST_STATUS_CODE + 1, id="lowest-above-the-range"),
+        pytest.param(
+            random.randint(HIGHEST_STATUS_CODE + 1, 9999),  # up to a four-digit typo such as 4040
+            id="arbitrary-above-the-range",
+        ),
+    ],
+)
+def test_When_a_status_code_outside_the_status_code_range_is_documented__Then_it_raises_naming_the_code(
+    status_code: int,
+) -> None:
     with pytest.raises(NotAStatusCodeError, match=rf"\b{status_code}\b"):
         _ = problem_response(status_code, str(uuid4()), instance=_random_instance())
 
 
-def test_Given_a_status_code_above_the_status_code_range__Then_documenting_it_raises_naming_the_code() -> None:
-    status_code = random.randint(600, 9999)  # past the 5xx class, up to a four-digit typo such as 4040
+@pytest.mark.parametrize(
+    "status_code",
+    [
+        pytest.param(LOWEST_STATUS_CODE, id="lowest-status-code"),
+        pytest.param(HIGHEST_STATUS_CODE, id="highest-status-code"),
+    ],
+)
+def test_When_a_status_code_at_an_end_of_the_status_code_range_is_documented__Then_example_carries_that_status(
+    status_code: int,
+) -> None:
+    example = problem_response(status_code, str(uuid4()), instance=_random_instance())[status_code]["content"][
+        PROBLEM_JSON_MEDIA_TYPE
+    ]["example"]
 
-    with pytest.raises(NotAStatusCodeError, match=rf"\b{status_code}\b"):
-        _ = problem_response(status_code, str(uuid4()), instance=_random_instance())
+    assert example["status"] == status_code
 
 
 def test_Given_named_examples__Then_content_carries_an_entry_per_name() -> None:

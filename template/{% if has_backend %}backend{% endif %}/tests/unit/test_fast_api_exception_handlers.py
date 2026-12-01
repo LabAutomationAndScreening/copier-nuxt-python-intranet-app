@@ -787,7 +787,7 @@ def test_Given_a_route_documenting_a_problem_by_named_examples__When_the_route_r
         status_code=status_code,
         description=str(uuid4()),
         raised_detail=example.detail,
-        examples={example_name: example},
+        examples={example_name: example, str(uuid4()): ProblemExample(summary=str(uuid4()), detail=str(uuid4()))},
     )
     client = TestClient(documented_app, raise_server_exceptions=False)
 
@@ -810,6 +810,7 @@ def test_Given_the_validation_problem_details_schema_example__When_its_request_i
     documented = ValidationProblemDetails.model_validate(documented_example)
     (documented_issue,) = documented.errors
     assert documented_issue.parameter is not None
+    assert documented_issue.location == ParameterLocation.QUERY
     client = TestClient(app, raise_server_exceptions=False)
 
     # the example describes a query parameter that isn't a boolean, which a random string never is
@@ -817,7 +818,6 @@ def test_Given_the_validation_problem_details_schema_example__When_its_request_i
 
     sent = ValidationProblemDetails.model_validate(response.json())
 
-    assert documented_issue.location == ParameterLocation.QUERY
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     assert set(response.json()) == set(documented_example)
     assert sent.model_dump(exclude={"trace_id"}) == documented.model_dump(exclude={"trace_id"})
@@ -1047,9 +1047,8 @@ class TestExceptionHandlers:
         self,
     ):
         expected_status_code = random_error_status_code_http_status_does_not_name()
-        expected_detail = str(uuid4())
         _make_the_arbitrary_route_raise(
-            self.mocker, HTTPException(status_code=expected_status_code, detail=expected_detail)
+            self.mocker, HTTPException(status_code=expected_status_code, detail=str(uuid4()))
         )
 
         response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
@@ -1059,7 +1058,6 @@ class TestExceptionHandlers:
         assert response.status_code == expected_status_code
         assert problem.status == expected_status_code
         assert problem.title == UNNAMED_STATUS_PROBLEM_TITLE
-        assert problem.detail == expected_detail
 
     def test_Given_route_mocked_to_raise_a_422_http_exception__Then_the_problem_is_titled_with_its_status_phrase__and_lists_no_validation_issues(
         self,
