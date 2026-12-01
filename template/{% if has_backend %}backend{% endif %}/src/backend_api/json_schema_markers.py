@@ -4,7 +4,7 @@ from pydantic_core import CoreSchema
 
 
 class NotNullableSchemaError(TypeError):
-    def __init__(self, *, schema_type: str) -> None:
+    def __init__(self, schema_type: str) -> None:
         super().__init__(
             f"NullHiddenFromJsonSchema needs a nullable schema (X | None, with the marker outside it), got {schema_type}"
         )
@@ -31,7 +31,7 @@ class NullHiddenFromJsonSchema:
 
     def __get_pydantic_json_schema__(self, core_schema: CoreSchema, handler: GetJsonSchemaHandler) -> JsonSchemaValue:
         if core_schema["type"] != "nullable":
-            raise NotNullableSchemaError(schema_type=core_schema["type"])
+            raise NotNullableSchemaError(core_schema["type"])
         nullable_json_schema = handler(core_schema)
         if "anyOf" in nullable_json_schema:
             return _without_null_branch(nullable_json_schema=nullable_json_schema)
