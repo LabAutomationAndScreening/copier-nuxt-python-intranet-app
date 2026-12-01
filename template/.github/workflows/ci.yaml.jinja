@@ -502,6 +502,7 @@ jobs:
 
       - name: Create k3d cluster
         if: env.RUN_JOB == 'true'
+        id: cluster
         # k3d runs k3s inside Docker containers. NodePort iptables rules only handle traffic
         # arriving via Docker port publishing (host → container), not inter-container traffic.
         # --port with @server:0 uses Docker port publishing so localhost:30060/30061 on the
@@ -657,19 +658,6 @@ jobs:
         id: rollout
         run: kubectl -n app rollout status deploy/e2e-{% endraw %}{{ repo_name }}{% raw %} --timeout=180s
 
-      - name: Diagnose rollout failure
-        if: ${{ failure() && steps.rollout.outcome == 'failure' }}
-        run: kubectl -n app get pods -o wide
-      - name: Diagnose rollout failure - pod details
-        if: ${{ failure() && steps.rollout.outcome == 'failure' }}
-        run: kubectl -n app describe pods
-      - name: Diagnose rollout failure - events
-        if: ${{ failure() && steps.rollout.outcome == 'failure' }}
-        run: kubectl -n app get events --sort-by=.lastTimestamp
-      - name: Diagnose rollout failure - logs
-        if: ${{ failure() && steps.rollout.outcome == 'failure' }}
-        run: kubectl -n app logs deploy/e2e-{% endraw %}{{ repo_name }}{% raw %} --all-containers --tail=100 --ignore-errors || true
-
       - name: E2E Test # TODO: add more than just smoke test
         if: env.RUN_JOB == 'true'
         run: |
@@ -681,11 +669,38 @@ jobs:
       - uses: ./.github/actions/confirm-git-tree-clean
         if: env.RUN_JOB == 'true'
 
-      - name: Diagnose failure - services
-        # last in the job, so it runs on a failure in any step, not only a rollout: an install refused for an allocated
-        # NodePort is diagnosed by what holds it
-        if: ${{ failure() && env.RUN_JOB == 'true' }}
-        run: kubectl get services --all-namespaces -o wide || true{% endraw %}{% endif %}{% raw %}{% endraw %}{% if run_backend_e2e_in_ci %}{% raw %}
+      - name: Diagnose failure
+        # last in the job, so it runs on a failure in any step once creating the cluster was attempted, including the
+        # cluster never becoming ready, not only a failed rollout
+        if: ${{ failure() && steps.cluster.outcome != 'skipped' }}
+        timeout-minutes: 5 # so a hung diagnostic still leaves time for the post steps and the log upload
+        run: |
+          # each command runs even if an earlier one fails; ordered so the likeliest explanations print first
+          set +e
+          # an API server that accepts connections but never answers would otherwise hang every command after it
+          kubectl() { command kubectl --request-timeout=20s "$@"; }
+          server=k3d-e2e-server-0
+          # the cluster itself first, for a failure before anything was installed
+          k3d cluster list
+          docker ps --all --filter name=k3d-e2e
+          docker logs --tail 200 "$server"
+          # a k3s component that exits prints its whole flag usage, which can push the reason it exited out of the tail
+          # above, so also print every k3s start and every error from the whole log, and how often Docker restarted it
+          docker logs "$server" 2>&1 | grep -E 'Starting k3s v|level=(error|fatal)'
+          echo "server container restarts: $(docker inspect "$server" | jq '.[0].RestartCount')"
+          kubectl get --raw='/readyz?verbose'
+          kubectl get pods --all-namespaces -o wide
+          # every Service with its NodePorts, so an install refused for an allocated NodePort shows what holds it
+          kubectl get services --all-namespaces -o wide
+          free -m
+          df -h /
+          # the node's conditions and taints, such as the DiskPressure that leaves every pod Pending
+          kubectl describe nodes
+          kubectl -n app get pods -o wide
+          kubectl -n app describe pods
+          kubectl -n app get events --sort-by=.lastTimestamp
+          kubectl -n app logs deploy/e2e-{% endraw %}{{ repo_name }}{% raw %} --all-containers --tail=100 --ignore-errors
+          exit 0{% endraw %}{% endif %}{% raw %}{% endraw %}{% if run_backend_e2e_in_ci %}{% raw %}
 
   e2e-test-backend:
     name: End-to-end Testing of the Backend (${{ matrix.os }})${{ (fromJSON(needs.changes.outputs.classes).code && fromJSON(needs.changes.outputs.classes).backend) != true && ' (skipped, no backend code changes)' || '' }}
