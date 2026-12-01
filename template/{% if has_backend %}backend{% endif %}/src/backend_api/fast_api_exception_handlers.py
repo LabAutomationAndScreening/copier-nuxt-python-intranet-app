@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
+from http import HTTPStatus
 from typing import Any
 from typing import get_args
 from urllib.parse import quote
@@ -26,9 +27,11 @@ from fastapi.routing import APIRoute
 from fastapi.routing import RouteContext
 from fastapi.routing import iter_route_contexts
 from pydantic import BaseModel
+from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import JsonValue
 from pydantic.fields import FieldInfo
+from pydantic.json_schema import JsonDict
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import ErrorDetails
 from starlette.convertors import StringConvertor
@@ -44,11 +47,19 @@ from .openapi_schema_simplifier import collapse_nullable_anyof
 logger = logging.getLogger(__name__)
 
 
-_HTTP_STATUS_SCHEMA: dict[str, JsonValue] = {"format": "int32", "minimum": 100, "maximum": 599}
+LOWEST_STATUS_CODE = 100
+HIGHEST_STATUS_CODE = 599
+_HTTP_STATUS_SCHEMA: dict[str, JsonValue] = {
+    "format": "int32",
+    "minimum": LOWEST_STATUS_CODE,
+    "maximum": HIGHEST_STATUS_CODE,
+}
 
 
 PROBLEM_JSON_MEDIA_TYPE = "application/problem+json"
 EXAMPLE_TRACE_ID = "0193b5e2-4c1f-7a8d-9e3b-2f6c8d1a5b74"
+# The request the schema's examples describe is to the health check, the one route every app has.
+_EXAMPLE_INSTANCE = "/api/healthcheck"
 TRACE_ID_LOG_FIELD = "trace_id"
 
 
@@ -76,7 +87,7 @@ class ProblemDetails(CamelCaseModel):
         description="A human-readable explanation specific to this occurrence of the problem.",
     )
     instance: str = Field(
-        examples=["/api/healthcheck"],
+        examples=[_EXAMPLE_INSTANCE],
         description="The path of the request that met this problem, without its query string.",
     )
     error_type: str = Field(examples=["ValueError"], description="The internal exception class name.")
@@ -95,16 +106,24 @@ class ParameterLocation(StrEnum):
     COOKIE = "cookie"
 
 
+# The validation issue the schema's examples describe: the one every app's health check answers when its prependV query
+# parameter isn't a boolean.
+_EXAMPLE_ISSUE_DETAIL = "Input should be a valid boolean, unable to interpret input"
+_EXAMPLE_ISSUE_CODE = "bool_parsing"
+_EXAMPLE_ISSUE_PARAMETER = "prependV"
+_EXAMPLE_ISSUE_LOCATION = ParameterLocation.QUERY
+
+
 class ValidationIssue(CamelCaseModel):
     """One reason a request failed validation, and where in the request it is."""
 
     detail: str = Field(
         description="What is wrong with the value, in words a person can act on.",
-        examples=["Input should be a valid integer, unable to parse string as an integer"],
+        examples=[_EXAMPLE_ISSUE_DETAIL],
     )
     code: str = Field(
         description="A machine-readable reason for the issue, from Pydantic's error types; more may be added.",
-        examples=["int_parsing"],
+        examples=[_EXAMPLE_ISSUE_CODE],
     )
     # SkipJsonSchema keeps None out of the schema, which documents these fields as strings that are either present or
     # absent; exclude_if makes the response match it by leaving an absent one out rather than sending null.
@@ -121,19 +140,47 @@ class ValidationIssue(CamelCaseModel):
         default=None,
         exclude_if=lambda value: value is None,
         description="The name of the invalid query, path, header or cookie parameter. Present only with `in`.",
-        examples=["prependV"],
+        examples=[_EXAMPLE_ISSUE_PARAMETER],
     )
     location: ParameterLocation | SkipJsonSchema[None] = Field(
         default=None,
         exclude_if=lambda value: value is None,
         alias="in",
         description="Where the invalid parameter is sent, spelled as OpenAPI's parameter `in`. Present only with `parameter`.",
-        examples=[ParameterLocation.QUERY],
+        examples=[_EXAMPLE_ISSUE_LOCATION],
     )
+
+
+def _add_validation_problem_example(schema: JsonDict) -> None:
+    """Give the schema an example of what the validation handler sends, built the way the handler builds it.
+
+    The example sits on the schema rather than on each operation's 422, so it describes the type without claiming every
+    route can fail the way it shows; Swagger still builds each operation's 422 sample from it, instead of from
+    ProblemDetails' field examples, which describe a 500.
+    """
+    issues = [
+        ValidationIssue(
+            detail=_EXAMPLE_ISSUE_DETAIL,
+            code=_EXAMPLE_ISSUE_CODE,
+            parameter=_EXAMPLE_ISSUE_PARAMETER,
+            location=_EXAMPLE_ISSUE_LOCATION,
+        )
+    ]
+    problem = ProblemDetails(
+        title=VALIDATION_PROBLEM_TITLE,
+        status=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail=_validation_summary(issues),
+        instance=_EXAMPLE_INSTANCE,
+        error_type=RequestValidationError.__name__,
+        trace_id=EXAMPLE_TRACE_ID,
+    )
+    schema["examples"] = [_with_validation_issues(problem, issues).model_dump(mode="json", by_alias=True)]
 
 
 class ValidationProblemDetails(ProblemDetails):
     """RFC 9457 problem details for a request that failed validation, listing each invalid value."""
+
+    model_config = ConfigDict(json_schema_extra=_add_validation_problem_example)
 
     errors: list[ValidationIssue] = Field(
         description=(
@@ -175,6 +222,37 @@ async def _bind_trace_id(request: Request, call_next: Callable[[Request], Awaita
     setattr(request.state, TRACE_ID_LOG_FIELD, trace_id)
     with structlog.contextvars.bound_contextvars(**{TRACE_ID_LOG_FIELD: trace_id}):
         return await call_next(request)
+
+
+class NotAStatusCodeError(ValueError):
+    def __init__(self, status_code: int) -> None:
+        super().__init__(
+            f"{status_code} is not an HTTP status code: they range from {LOWEST_STATUS_CODE} to {HIGHEST_STATUS_CODE}"
+        )
+
+
+UNNAMED_STATUS_PROBLEM_TITLE = "HTTP Error"
+VALIDATION_PROBLEM_TITLE = "Validation Error"
+
+
+def problem_title(status_code: int) -> str:
+    """Title a problem with its HTTP status phrase, as RFC 9457 suggests for a problem whose type is about:blank.
+
+    A status code HTTPStatus has no phrase for (a route may raise any code, such as 499) gets a generic title instead.
+    A code outside 100-599 is no status code at all, so it raises: a typo such as 4040 in problem_response() fails
+    when the app is imported rather than documenting a response no server can send. The phrase is the running Python's: 3.13 moved 413, 414, 416 and 422 to RFC 9110's wording ("Unprocessable
+    Content" rather than 3.12's "Unprocessable Entity"), so those titles change with a Python upgrade. RFC 9457 tells
+    clients not to parse a title, so nothing pins the older wording. The handlers and the problem examples documented in the OpenAPI schema both title problems through this, so
+    the documented examples state the same title as the responses routes actually send.
+    """
+    if status_code < LOWEST_STATUS_CODE:
+        raise NotAStatusCodeError(status_code)
+    if status_code > HIGHEST_STATUS_CODE:
+        raise NotAStatusCodeError(status_code)
+    try:
+        return HTTPStatus(status_code).phrase
+    except ValueError:
+        return UNNAMED_STATUS_PROBLEM_TITLE
 
 
 def _problem(*, title: str, status_code: int, detail: str, occurrence: _Occurrence, exc_type: str) -> ProblemDetails:
@@ -313,7 +391,7 @@ class ExceptionHandler:
         else:
             detail = json.dumps(exc.detail)
         problem = _problem(
-            title="HTTP Error",
+            title=problem_title(exc.status_code),
             status_code=exc.status_code,
             detail=detail,
             occurrence=occurrence,
@@ -343,7 +421,7 @@ class ExceptionHandler:
         )
         validation_issues = [_validation_issue(error) for error in exc.errors()]
         problem = _problem(
-            title="Validation Error",
+            title=VALIDATION_PROBLEM_TITLE,
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=_validation_summary(validation_issues),
             occurrence=occurrence,
@@ -360,7 +438,7 @@ class ExceptionHandler:
 
         msg = _short(str(exc)) if should_show_error_details() else "An unexpected error occurred."
         problem = _problem(
-            title="Internal Server Error",
+            title=problem_title(status.HTTP_500_INTERNAL_SERVER_ERROR),
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=msg,
             occurrence=occurrence,
