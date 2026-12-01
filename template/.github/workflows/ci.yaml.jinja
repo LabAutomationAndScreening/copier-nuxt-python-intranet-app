@@ -502,12 +502,17 @@ jobs:
 
       - name: Create k3d cluster
         if: env.RUN_JOB == 'true'
+        id: cluster
         # k3d runs k3s inside Docker containers. NodePort iptables rules only handle traffic
         # arriving via Docker port publishing (host → container), not inter-container traffic.
         # --port with @server:0 uses Docker port publishing so localhost:30060/30061 on the
         # runner reaches the NodePort correctly. We use 0 agents so pods always land on the
         # server node, making the @server:0 mapping deterministic.
         # Locally (Rancher Desktop) NodePorts are on localhost directly; none of this is needed.
+        # Two bundled k3s components are disabled because the chart uses neither and each made this job flaky. The
+        # cloud controller manager can start before k3s grants it RBAC, exit, and take k3s down with it, over and over;
+        # it only runs ServiceLB for LoadBalancer Services. Traefik's LoadBalancer Service takes two random NodePorts,
+        # which can land on the chart's own and fail the install with "provided port is already allocated".
         uses: AbsaOSS/k3d-action@{% endraw %}{{ gha_absaoss_k3d }}{% raw %}
         with:
           cluster-name: e2e
@@ -516,6 +521,8 @@ jobs:
             --agents 0
             --port {% endraw %}{{ frontend_nodeport_number }}{% raw %}:{% endraw %}{{ frontend_nodeport_number }}{% raw %}@server:0
             --port {% endraw %}{{ backend_nodeport_number }}{% raw %}:{% endraw %}{{ backend_nodeport_number }}{% raw %}@server:0
+            --k3s-arg '--disable-cloud-controller@server:*'
+            --k3s-arg '--disable=traefik@server:*'
 
       - name: Setup Helm
         if: env.RUN_JOB == 'true'
@@ -536,27 +543,99 @@ jobs:
           echo "Runner IP: $RUNNER_IP"
           echo "RUNNER_IP=$RUNNER_IP" >> $GITHUB_ENV
 
+      - name: Wait for the k3d API server and node
+        if: env.RUN_JOB == 'true'
+        # Creating the cluster returns once the server container logs that k3s started, which can be before the API server
+        # answers: kubectl then fails with "the server is currently unable to handle the request". So poll its readiness
+        # endpoint first, printing which of its checks failed if it never becomes ready. `kubectl wait` also fails at
+        # once with "no matching resources" if the node has not registered yet, rather than waiting for it.
+        run: |
+          api_ready=false
+          for attempt in $(seq 1 30); do
+            if kubectl get --raw=/readyz --request-timeout=5s > /dev/null 2>&1; then
+              echo "API server ready after $attempt attempt(s)"
+              api_ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$api_ready" != true ]; then
+            echo "API server still not ready after 30 attempts, 2 seconds apart"
+            kubectl get --raw='/readyz?verbose' --request-timeout=5s
+            exit 1
+          fi
+          node_registered=false
+          for attempt in $(seq 1 15); do
+            if [ -n "$(kubectl get nodes -o name --request-timeout=5s 2>/dev/null)" ]; then
+              node_registered=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$node_registered" != true ]; then
+            echo "no node registered after 15 attempts, 2 seconds apart"
+            exit 1
+          fi
+          kubectl wait --for=condition=Ready node --all --timeout=60s
+
       - name: Create app namespace
         if: env.RUN_JOB == 'true'
         run: kubectl create ns app
 
-      - name: Wait for k3d node ready
-        if: env.RUN_JOB == 'true'
-        run: kubectl wait --for=condition=Ready node --all --timeout=60s
-
       - name: Import images into k3d
         if: env.RUN_JOB == 'true'
+        # usually seconds, but has hung after k3d's "Removing k3d-tools node"; long enough for both import attempts
+        timeout-minutes: 10
         run: |
-          k3d image import {% endraw %}{{ frontend_image_name }}{% raw %}:local {% endraw %}{% if has_backend %}{{ backend_image_name }}{% raw %}:local{% endraw %}{% endif %}{% raw %} -c e2e
-          # k3d image import exits 0 even when the internal `ctr images import` exec inside the node
-          # fails (e.g. containerd not fully ready after cluster creation). Verify and retry once.
-          if ! docker exec k3d-e2e-server-0 ctr -n k8s.io images ls | grep -Fq -- {% endraw %}{{ frontend_image_name }}{% raw %}:local{% endraw %}{% if has_backend %}{% raw %} || ! docker exec k3d-e2e-server-0 ctr -n k8s.io images ls | grep -Fq -- {% endraw %}{{ backend_image_name }}{% raw %}:local{% endraw %}{% endif %}{% raw %}; then
-            echo "Images not found after first import, retrying..."
-            sleep 2
-            k3d image import {% endraw %}{{ frontend_image_name }}{% raw %}:local {% endraw %}{% if has_backend %}{{ backend_image_name }}{% raw %}:local{% endraw %}{% endif %}{% raw %} -c e2e
-          fi
-          docker exec k3d-e2e-server-0 ctr -n k8s.io images ls | grep -Fq -- {% endraw %}{{ frontend_image_name }}{% raw %}:local{% endraw %}{% if has_backend %}{% raw %}
-          docker exec k3d-e2e-server-0 ctr -n k8s.io images ls | grep -Fq -- {% endraw %}{{ backend_image_name }}{% raw %}:local{% endraw %}{% endif %}{% raw %}
+          images="{% endraw %}{{ frontend_image_name }}{% raw %}:local{% endraw %}{% if has_backend %} {{ backend_image_name }}{% raw %}:local{% endraw %}{% endif %}{% raw %}"
+          server=k3d-e2e-server-0
+          # fails rather than printing nothing or null, so two failed reads cannot compare equal as an unchanged count
+          restart_count() {
+            count="$(docker inspect "$server" | jq '.[0].RestartCount')"
+            case "$count" in
+              '' | *[!0-9]*) return 1 ;;
+            esac
+            echo "$count"
+          }
+          # k3s can shut itself down within seconds of the node reporting Ready and be restarted by Docker, taking
+          # containerd down mid-import. How long that takes varies, so rather than sleeping a fixed time, wait until
+          # containerd has answered 10 checks in a row without the container restarting.
+          wait_for_stable_containerd() {
+            stable_checks=0
+            last_restarts="$(restart_count)"
+            for check in $(seq 1 60); do
+              sleep 2
+              if restarts="$(restart_count)" && [ "$restarts" = "$last_restarts" ] && docker exec "$server" ctr --timeout 2s version > /dev/null 2>&1; then
+                stable_checks=$((stable_checks + 1))
+              else
+                stable_checks=0
+              fi
+              last_restarts="$restarts"
+              if [ "$stable_checks" -ge 10 ]; then
+                echo "containerd stable after $check checks, 2 seconds apart ($restarts server container restarts)"
+                return 0
+              fi
+            done
+            echo "containerd in $server did not answer 10 checks in a row, 2 seconds apart, within 60 checks"
+            return 1
+          }
+          # k3d image import exits 0 even when the `ctr images import` it runs inside the node fails, so check the images
+          # landed, and retry once if not
+          all_imported() {
+            for image in $images; do
+              docker exec "$server" ctr --timeout 2s -n k8s.io images ls | grep -Fq -- "$image" || return 1
+            done
+          }
+          for attempt in 1 2; do
+            if wait_for_stable_containerd; then
+              # inside the `if` so a failing import reaches the retry instead of ending the step under bash's `-e`
+              if k3d image import $images -c e2e && all_imported; then
+                exit 0
+              fi
+            fi
+            echo "Images not found after import attempt $attempt"
+          done
+          exit 1
 
       - name: Helm install
         if: env.RUN_JOB == 'true'
@@ -579,19 +658,6 @@ jobs:
         id: rollout
         run: kubectl -n app rollout status deploy/e2e-{% endraw %}{{ repo_name }}{% raw %} --timeout=180s
 
-      - name: Diagnose rollout failure
-        if: ${{ failure() && steps.rollout.outcome == 'failure' }}
-        run: kubectl -n app get pods -o wide
-      - name: Diagnose rollout failure - pod details
-        if: ${{ failure() && steps.rollout.outcome == 'failure' }}
-        run: kubectl -n app describe pods
-      - name: Diagnose rollout failure - events
-        if: ${{ failure() && steps.rollout.outcome == 'failure' }}
-        run: kubectl -n app get events --sort-by=.lastTimestamp
-      - name: Diagnose rollout failure - logs
-        if: ${{ failure() && steps.rollout.outcome == 'failure' }}
-        run: kubectl -n app logs deploy/e2e-{% endraw %}{{ repo_name }}{% raw %} --all-containers --tail=100 --ignore-errors || true
-
       - name: E2E Test # TODO: add more than just smoke test
         if: env.RUN_JOB == 'true'
         run: |
@@ -601,7 +667,40 @@ jobs:
           curl -s --show-error --fail-with-body --retry 10 --retry-delay 2 --retry-connrefused --retry-all-errors http://localhost:{% endraw %}{{ frontend_nodeport_number }}{% raw %}/
 
       - uses: ./.github/actions/confirm-git-tree-clean
-        if: env.RUN_JOB == 'true'{% endraw %}{% endif %}{% raw %}{% endraw %}{% if run_backend_e2e_in_ci %}{% raw %}
+        if: env.RUN_JOB == 'true'
+
+      - name: Diagnose failure
+        # last in the job, so it runs on a failure in any step once creating the cluster was attempted, including the
+        # cluster never becoming ready, not only a failed rollout
+        if: ${{ failure() && steps.cluster.outcome != 'skipped' }}
+        timeout-minutes: 5 # so a hung diagnostic still leaves time for the post steps and the log upload
+        run: |
+          # each command runs even if an earlier one fails; ordered so the likeliest explanations print first
+          set +e
+          # an API server that accepts connections but never answers would otherwise hang every command after it
+          kubectl() { command kubectl --request-timeout=20s "$@"; }
+          server=k3d-e2e-server-0
+          # the cluster itself first, for a failure before anything was installed
+          k3d cluster list
+          docker ps --all --filter name=k3d-e2e
+          docker logs --tail 200 "$server"
+          # a k3s component that exits prints its whole flag usage, which can push the reason it exited out of the tail
+          # above, so also print every k3s start and every error from the whole log, and how often Docker restarted it
+          docker logs "$server" 2>&1 | grep -E 'Starting k3s v|level=(error|fatal)'
+          echo "server container restarts: $(docker inspect "$server" | jq '.[0].RestartCount')"
+          kubectl get --raw='/readyz?verbose'
+          kubectl get pods --all-namespaces -o wide
+          # every Service with its NodePorts, so an install refused for an allocated NodePort shows what holds it
+          kubectl get services --all-namespaces -o wide
+          free -m
+          df -h /
+          # the node's conditions and taints, such as the DiskPressure that leaves every pod Pending
+          kubectl describe nodes
+          kubectl -n app get pods -o wide
+          kubectl -n app describe pods
+          kubectl -n app get events --sort-by=.lastTimestamp
+          kubectl -n app logs deploy/e2e-{% endraw %}{{ repo_name }}{% raw %} --all-containers --tail=100 --ignore-errors
+          exit 0{% endraw %}{% endif %}{% raw %}{% endraw %}{% if run_backend_e2e_in_ci %}{% raw %}
 
   e2e-test-backend:
     name: End-to-end Testing of the Backend (${{ matrix.os }})${{ (fromJSON(needs.changes.outputs.classes).code && fromJSON(needs.changes.outputs.classes).backend) != true && ' (skipped, no backend code changes)' || '' }}
