@@ -597,10 +597,6 @@ jobs:
       - name: Diagnose rollout failure - logs
         if: ${{ failure() && steps.rollout.outcome == 'failure' }}
         run: kubectl -n app logs deploy/e2e-{% endraw %}{{ repo_name }}{% raw %} --all-containers --tail=100 --ignore-errors || true
-      - name: Diagnose failure - services
-        # on any failure, not only a rollout's: an install refused for an allocated NodePort is diagnosed by what holds it
-        if: ${{ failure() && env.RUN_JOB == 'true' }}
-        run: kubectl get services --all-namespaces -o wide || true
 
       - name: E2E Test # TODO: add more than just smoke test
         if: env.RUN_JOB == 'true'
@@ -611,7 +607,13 @@ jobs:
           curl -s --show-error --fail-with-body --retry 10 --retry-delay 2 --retry-connrefused --retry-all-errors http://localhost:{% endraw %}{{ frontend_nodeport_number }}{% raw %}/
 
       - uses: ./.github/actions/confirm-git-tree-clean
-        if: env.RUN_JOB == 'true'{% endraw %}{% endif %}{% raw %}{% endraw %}{% if run_backend_e2e_in_ci %}{% raw %}
+        if: env.RUN_JOB == 'true'
+
+      - name: Diagnose failure - services
+        # last in the job, so it runs on a failure in any step, not only a rollout: an install refused for an allocated
+        # NodePort is diagnosed by what holds it
+        if: ${{ failure() && env.RUN_JOB == 'true' }}
+        run: kubectl get services --all-namespaces -o wide || true{% endraw %}{% endif %}{% raw %}{% endraw %}{% if run_backend_e2e_in_ci %}{% raw %}
 
   e2e-test-backend:
     name: End-to-end Testing of the Backend (${{ matrix.os }})${{ (fromJSON(needs.changes.outputs.classes).code && fromJSON(needs.changes.outputs.classes).backend) != true && ' (skipped, no backend code changes)' || '' }}
