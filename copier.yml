@@ -270,11 +270,17 @@ signing_endpoint:
     help: Azure Trusted Signing endpoint URL (e.g. https://eus.codesigning.azure.net/).
     when: "{{ sign_installer }}"
 
-install_gcc_in_backend_container_build_phase:
+backend_build_stage_needs_toolchain:
     type: bool
-    help: Is GCC required to build any Python dependencies in the backend container?
+    help: Does installing the backend's Python dependencies need a compiler, git or system -dev headers (a dependency with no prebuilt wheel, or one installed from git)? Yes builds from the full python image; no builds from the slim one and refuses to build any dependency from source.
     default: "{{ is_circuit_python_driver }}"
     when: "{{ not deploy_as_executable and has_backend and not is_circuit_python_driver }}"
+
+frontend_build_stage_needs_toolchain:
+    type: bool
+    help: Does installing the frontend's Node dependencies need a compiler, git or system -dev headers (a native module with no prebuilt binary, or one installed from git)? Yes builds from the full node image; no builds from the slim one.
+    default: no
+    when: "{{ not deploy_as_executable }}"
 
 create_docker_image_tar_artifact:
     type: bool
