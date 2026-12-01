@@ -583,17 +583,58 @@ jobs:
 
       - name: Import images into k3d
         if: env.RUN_JOB == 'true'
+        # usually seconds, but has hung after k3d's "Removing k3d-tools node"; long enough for both import attempts
+        timeout-minutes: 10
         run: |
-          k3d image import {% endraw %}{{ frontend_image_name }}{% raw %}:local {% endraw %}{% if has_backend %}{{ backend_image_name }}{% raw %}:local{% endraw %}{% endif %}{% raw %} -c e2e
-          # k3d image import exits 0 even when the internal `ctr images import` exec inside the node
-          # fails (e.g. containerd not fully ready after cluster creation). Verify and retry once.
-          if ! docker exec k3d-e2e-server-0 ctr -n k8s.io images ls | grep -Fq -- {% endraw %}{{ frontend_image_name }}{% raw %}:local{% endraw %}{% if has_backend %}{% raw %} || ! docker exec k3d-e2e-server-0 ctr -n k8s.io images ls | grep -Fq -- {% endraw %}{{ backend_image_name }}{% raw %}:local{% endraw %}{% endif %}{% raw %}; then
-            echo "Images not found after first import, retrying..."
-            sleep 2
-            k3d image import {% endraw %}{{ frontend_image_name }}{% raw %}:local {% endraw %}{% if has_backend %}{{ backend_image_name }}{% raw %}:local{% endraw %}{% endif %}{% raw %} -c e2e
-          fi
-          docker exec k3d-e2e-server-0 ctr -n k8s.io images ls | grep -Fq -- {% endraw %}{{ frontend_image_name }}{% raw %}:local{% endraw %}{% if has_backend %}{% raw %}
-          docker exec k3d-e2e-server-0 ctr -n k8s.io images ls | grep -Fq -- {% endraw %}{{ backend_image_name }}{% raw %}:local{% endraw %}{% endif %}{% raw %}
+          images="{% endraw %}{{ frontend_image_name }}{% raw %}:local{% endraw %}{% if has_backend %} {{ backend_image_name }}{% raw %}:local{% endraw %}{% endif %}{% raw %}"
+          server=k3d-e2e-server-0
+          # fails rather than printing nothing or null, so two failed reads cannot compare equal as an unchanged count
+          restart_count() {
+            count="$(docker inspect "$server" | jq '.[0].RestartCount')"
+            case "$count" in
+              '' | *[!0-9]*) return 1 ;;
+            esac
+            echo "$count"
+          }
+          # k3s can shut itself down within seconds of the node reporting Ready and be restarted by Docker, taking
+          # containerd down mid-import. How long that takes varies, so rather than sleeping a fixed time, wait until
+          # containerd has answered 10 checks in a row without the container restarting.
+          wait_for_stable_containerd() {
+            stable_checks=0
+            last_restarts="$(restart_count)"
+            for check in $(seq 1 60); do
+              sleep 2
+              if restarts="$(restart_count)" && [ "$restarts" = "$last_restarts" ] && docker exec "$server" ctr --timeout 2s version > /dev/null 2>&1; then
+                stable_checks=$((stable_checks + 1))
+              else
+                stable_checks=0
+              fi
+              last_restarts="$restarts"
+              if [ "$stable_checks" -ge 10 ]; then
+                echo "containerd stable after $check checks, 2 seconds apart ($restarts server container restarts)"
+                return 0
+              fi
+            done
+            echo "containerd in $server did not answer 10 checks in a row, 2 seconds apart, within 60 checks"
+            return 1
+          }
+          # k3d image import exits 0 even when the `ctr images import` it runs inside the node fails, so check the images
+          # landed, and retry once if not
+          all_imported() {
+            for image in $images; do
+              docker exec "$server" ctr --timeout 2s -n k8s.io images ls | grep -Fq -- "$image" || return 1
+            done
+          }
+          for attempt in 1 2; do
+            if wait_for_stable_containerd; then
+              # inside the `if` so a failing import reaches the retry instead of ending the step under bash's `-e`
+              if k3d image import $images -c e2e && all_imported; then
+                exit 0
+              fi
+            fi
+            echo "Images not found after import attempt $attempt"
+          done
+          exit 1
 
       - name: Helm install
         if: env.RUN_JOB == 'true'
