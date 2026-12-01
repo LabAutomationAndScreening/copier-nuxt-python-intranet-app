@@ -168,7 +168,7 @@ _NESTED_ROUTER_PREFIX = "/nested"
 
 
 class TestWhenOpenapiSchemaGenerated:
-    def test_Then_a_route_with_parameters_documents_its_422_as_validation_problem_details_leaving_the_example_to_that_schema(
+    def test_Given_a_route_with_parameters__Then_its_422_is_documented_as_validation_problem_details_with_no_example_of_its_own(
         self,
     ):
         app.openapi_schema = None  # reset the cache other tests populate
