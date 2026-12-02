@@ -14,23 +14,31 @@ conflict or a break that only shows up with both together is found now rather th
 that only merges the base, which on an open pull request (drafts included) starts another AI review unless the
 reviewer is paused first.
 
-pre-commit (and prek) run it once per push, with the ref being pushed in PRE_COMMIT_REMOTE_BRANCH, the commit in
-PRE_COMMIT_TO_REF and the remote in PRE_COMMIT_REMOTE_NAME and PRE_COMMIT_REMOTE_URL. A push that only deletes a
-branch, or whose commits are all on the remote already, never runs pre-push hooks.
+pre-commit (and prek) run it once per push, with the ref being pushed in PRE_COMMIT_REMOTE_BRANCH, the local ref it
+comes from in PRE_COMMIT_LOCAL_BRANCH, the commit in PRE_COMMIT_TO_REF (left unset when the pushed history's first
+commit the remote lacks is a root, as in a new repository's first push or an orphan history pushed over a branch) and
+the remote in PRE_COMMIT_REMOTE_NAME and PRE_COMMIT_REMOTE_URL. A push that only deletes a
+branch, or whose commits are all on the remote already, never runs pre-push hooks. A push of several branches at once
+hands pre-commit's hook only the first branch with new commits, so only that one is checked: seeing every branch would
+take a git hook outside pre-commit, and this check saves a review and a CI run rather than guarding anything CI and
+the merge don't also see.
 
 The pull requests are looked up in the repo being pushed to and, when it is a fork, in its parent, and only those
 whose head is the branch in the repo being pushed to count: a pull request from a same-named branch in someone else's
 fork is not this one. The base's tip is read from the pull request's own repo, so a fork's stale copy of the base
-doesn't hide that the branch is behind. Everything about GitHub goes through the GitHub CLI, which has to be installed
-and logged in: when it can't answer, the push is refused, so the check is never skipped silently.
+doesn't hide that the branch is behind. A shallow clone can't show whether the commit contains that tip, so its push
+is refused with a note to fetch the full history instead. Everything about GitHub goes through the GitHub CLI, which
+has to be installed and logged in: when it can't answer, the push is refused, so the check is never skipped silently.
 """
 
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
+from urllib.parse import quote
 
 HOOK_ID = "pr-branch-up-to-date"
 BRANCH_REF_PREFIX = "refs/heads/"
@@ -99,47 +107,68 @@ def _push_target(*, remote_ref: str) -> PushTarget:
     return PushTarget(host=match["host"], repo=match["slug"], branch=remote_ref.removeprefix(BRANCH_REF_PREFIX))
 
 
-def _repos_to_search(target: PushTarget) -> list[str]:
+def _same_repo(slug: str, other: str) -> bool:
+    """Compare owner/name slugs as GitHub does, ignoring case: a remote URL may case them differently from GitHub."""
+    return slug.casefold() == other.casefold()
+
+
+@dataclass(frozen=True)
+class PushedRepo:
+    # the owner's login as GitHub spells it, whatever case the remote URL uses
+    owner: str
+    # the repos whose open pull requests may have the pushed branch as their head: the pushed repo, and its parent
+    # when it is a fork
+    repos_to_search: list[str]
+
+
+def _pushed_repo(target: PushTarget) -> PushedRepo:
+    viewed = json.loads(_gh("repo", "view", f"{target.host}/{target.repo}", "--json", "owner,parent", host=target.host))
     repos = [target.repo]
-    parent = json.loads(_gh("repo", "view", f"{target.host}/{target.repo}", "--json", "parent", host=target.host))[
-        "parent"
-    ]
+    parent = viewed["parent"]
     if parent is not None:
         repos.append(f"{parent['owner']['login']}/{parent['name']}")
-    return repos
+    return PushedRepo(owner=viewed["owner"]["login"], repos_to_search=repos)
 
 
-def _open_pull_requests(*, target: PushTarget, repo: str) -> list[OpenPullRequest]:
-    listed = _gh(
-        "pr",
-        "list",
-        "--repo",
-        f"{target.host}/{repo}",
-        "--head",
-        target.branch,
-        "--state",
-        "open",
-        "--json",
-        "number,url,baseRefName,headRepository",
-        host=target.host,
+def _open_pull_requests(*, target: PushTarget, owner: str, repo: str) -> list[OpenPullRequest]:
+    # GitHub matches the head by its owner as well as its branch, so a same-named branch in someone else's fork isn't
+    # listed, and --paginate --slurp returns every page, as a list of pages
+    pages = json.loads(
+        _gh(
+            "api",
+            "--hostname",
+            target.host,
+            "--method",
+            "GET",
+            f"repos/{repo}/pulls",
+            "-f",
+            "state=open",
+            "-f",
+            f"head={owner}:{target.branch}",
+            "--paginate",
+            "--slurp",
+            host=target.host,
+        )
     )
     pull_requests: list[OpenPullRequest] = []
-    for entry in json.loads(listed):
-        if entry["headRepository"] is None:
+    for entry in (entry for page in pages for entry in page):
+        head_repo = entry["head"]["repo"]
+        if head_repo is None:
             # the pull request's fork was deleted, so its head can't be the branch being pushed
             continue
-        if entry["headRepository"]["nameWithOwner"] != target.repo:
+        if not _same_repo(head_repo["full_name"], target.repo):
             continue
-        pull_requests.append(OpenPullRequest(repo=repo, number=entry["number"], base=entry["baseRefName"]))
+        pull_requests.append(OpenPullRequest(repo=repo, number=entry["number"], base=entry["base"]["ref"]))
     return pull_requests
 
 
 def _base_tip(*, target: PushTarget, pull_request: OpenPullRequest) -> str:
+    # gh sends the path as given, and a branch name may hold "#", "?" or "%"; "/" stays, as nested refs need it
     return _gh(
         "api",
         "--hostname",
         target.host,
-        f"repos/{pull_request.repo}/git/ref/heads/{pull_request.base}",
+        f"repos/{pull_request.repo}/git/ref/heads/{quote(pull_request.base, safe='/')}",
         "--jq",
         ".object.sha",
         host=target.host,
@@ -154,40 +183,134 @@ def _contains(*, commit: str, ancestor: str) -> bool:
     )
     if is_ancestor.returncode == 0:
         return True
+    # any other status, not only 1, means not contained: a failure is the ancestor missing from this clone, and a
+    # complete clone holds every ancestor of its own commits (a shallow clone doesn't, which _refusal tells apart)
     return False
+
+
+def _is_shallow() -> bool:
+    shallow = subprocess.run(
+        ["git", "rev-parse", "--is-shallow-repository"],  # noqa: S607 # whichever git is on PATH
+        capture_output=True,
+        check=True,
+        text=True,
+    )
+    if shallow.stdout.strip() == "true":
+        return True
+    return False
+
+
+def _pushed_branch_not_checked_out() -> str | None:
+    """Return the local branch being pushed when another one is checked out, as in `git push origin topic:review`.
+
+    The merge the refusal prints has to go into that branch, not the checked-out one.
+    """
+    local_ref = os.environ["PRE_COMMIT_LOCAL_BRANCH"]
+    if not local_ref.startswith(BRANCH_REF_PREFIX):
+        # HEAD is the checkout itself, and a bare commit has no branch to merge into
+        return None
+    local_branch = local_ref.removeprefix(BRANCH_REF_PREFIX)
+    checked_out = subprocess.run(
+        ["git", "symbolic-ref", "--quiet", "--short", "HEAD"],  # noqa: S607 # whichever git is on PATH
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if checked_out.stdout.strip() == local_branch:
+        return None
+    return local_branch
 
 
 def _behind_message(*, target: PushTarget, pull_request: OpenPullRequest) -> str:
     fetch_from = os.environ["PRE_COMMIT_REMOTE_NAME"]
-    merge = f"{fetch_from}/{pull_request.base}"
     if pull_request.repo != target.repo:
         fetch_from = f"https://{target.host}/{pull_request.repo}.git"
-        merge = "FETCH_HEAD"
+    commands: list[str] = []
+    switch_to = _pushed_branch_not_checked_out()
+    if switch_to is not None:
+        commands.append(f"git switch {shlex.quote(switch_to)}")
+    # FETCH_HEAD rather than <remote>/<base>: a fetch by name updates <remote>/<base> only where the clone's fetch
+    # mapping covers it, which a --single-branch clone's doesn't, and a fork's remote doesn't name the base's repo
+    commands.append(f"git fetch {shlex.quote(fetch_from)} {shlex.quote(pull_request.base)}")
+    commands.append("git merge FETCH_HEAD")
+    if switch_to is None:
+        commands.append("git push")
+        push_again = ""
+    else:
+        push_again = "then repeat your push.\n"
     return (
         f"Refusing to push {target.branch}: its open pull request #{pull_request.number} is behind {pull_request.base}.\n"
         "\n"
         f"To fix it, merge {pull_request.base} in and push again:\n"
-        f"    git fetch {fetch_from} {pull_request.base}\n"
-        f"    git merge {merge}\n"
+        + "".join(f"    {command}\n" for command in commands)
+        + push_again
+        + "\n"
+        + SKIP_INSTRUCTIONS
+    )
+
+
+def _shallow_message(*, target: PushTarget, pull_request: OpenPullRequest) -> str:
+    return (
+        f"Refusing to push {target.branch}: this clone is shallow, so git can't tell whether it contains the tip of "
+        f"{pull_request.base}, the base of its open pull request #{pull_request.number}.\n"
+        "\n"
+        "To fix it, fetch the rest of the history and push again:\n"
+        f"    git fetch --unshallow {shlex.quote(os.environ['PRE_COMMIT_REMOTE_NAME'])}\n"
         "    git push\n"
         "\n" + SKIP_INSTRUCTIONS
     )
+
+
+def _remote_has_branch(remote_ref: str) -> bool:
+    remote = os.environ["PRE_COMMIT_REMOTE_NAME"]
+    listed = subprocess.run(  # noqa: S603 # git, with every value as a separate argument
+        ["git", "ls-remote", "--exit-code", remote, remote_ref],  # noqa: S607 # whichever git is on PATH
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if listed.returncode == 0:
+        return True
+    if listed.returncode == 2:  # noqa: PLR2004 # git ls-remote --exit-code's status for "no matching ref"
+        return False
+    raise CheckError(f"`git ls-remote {remote} {remote_ref}` failed:\n{listed.stderr.strip()}")
+
+
+def _pushed_commit(remote_ref: str) -> str | None:
+    """Return the commit being pushed, or None when the push creates the branch from a history the remote lacks.
+
+    Without PRE_COMMIT_TO_REF, a branch the remote doesn't have yet can't be an open pull request's head (deleting a
+    pull request's head branch closes it), so it needs no check, nor gh; an existing one is checked on the commit its
+    local ref points to.
+    """
+    commit = os.environ.get("PRE_COMMIT_TO_REF")
+    if commit is not None:
+        return commit
+    if not _remote_has_branch(remote_ref):
+        return None
+    return subprocess.run(  # noqa: S603 # git, with every value as a separate argument
+        ["git", "rev-parse", "--verify", f"{os.environ['PRE_COMMIT_LOCAL_BRANCH']}^{{commit}}"],  # noqa: S607 # whichever git is on PATH
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
 
 
 def _refusal() -> str | None:
     remote_ref = os.environ["PRE_COMMIT_REMOTE_BRANCH"]
     if not remote_ref.startswith(BRANCH_REF_PREFIX):
         return None
-    commit = os.environ.get("PRE_COMMIT_TO_REF")
+    commit = _pushed_commit(remote_ref)
     if commit is None:
-        # pre-commit sets no PRE_COMMIT_TO_REF for a push of a history with no commit on the remote yet, such as a
-        # new repository's first push, which can't have a pull request
         return None
     target = _push_target(remote_ref=remote_ref)
-    for repo in _repos_to_search(target):
-        for pull_request in _open_pull_requests(target=target, repo=repo):
+    pushed_repo = _pushed_repo(target)
+    for repo in pushed_repo.repos_to_search:
+        for pull_request in _open_pull_requests(target=target, owner=pushed_repo.owner, repo=repo):
             base_tip = _base_tip(target=target, pull_request=pull_request)
             if not _contains(commit=commit, ancestor=base_tip):
+                if _is_shallow():
+                    return _shallow_message(target=target, pull_request=pull_request)
                 return _behind_message(target=target, pull_request=pull_request)
     return None
 

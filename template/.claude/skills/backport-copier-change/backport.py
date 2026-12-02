@@ -484,6 +484,31 @@ def _behind_default(*, checkout: Path, default: str) -> int:
     return int(_git("rev-list", "--count", f"HEAD..origin/{default}", cwd=checkout).strip())
 
 
+def _remote_default_branch(checkout: Path) -> str:
+    """Ask origin which branch is its default now.
+
+    The cached origin/HEAD that `_default_branch` reads is set when the clone is made and no fetch refreshes it, so
+    in a long-lived clone (the originating repo's, which `checkout --worktree-of` uses) it can still name a default
+    branch that was renamed and deleted since.
+    """
+    for line in _git("ls-remote", "--symref", "origin", "HEAD", cwd=checkout).splitlines():
+        if line.startswith("ref: refs/heads/"):
+            return line.removeprefix("ref: refs/heads/").split("\t", 1)[0]
+    raise FailError(f"origin of {checkout} reports no default branch (git ls-remote --symref origin HEAD)")
+
+
+def _fetch_default(*, checkout: Path, default: str) -> None:
+    """Fetch origin's default branch into origin/<default>, whatever the checkout's fetch mapping says, and cache it.
+
+    A plain `git fetch origin`, or a fetch of the branch by name, updates origin/<default> only when
+    `remote.origin.fetch` maps it. A clone made with --single-branch, or one whose mapping was narrowed later, doesn't,
+    which would leave behind_default and the base of a new branch on an old commit, or without origin/<default> at all.
+    Pointing origin/HEAD at it keeps every later verb's `_default_branch` on the same branch.
+    """
+    _ = _git("fetch", "--quiet", "origin", f"+refs/heads/{default}:refs/remotes/origin/{default}", cwd=checkout)
+    _ = _git("remote", "set-head", "origin", default, cwd=checkout)
+
+
 def _add_worktree(*, source: Path, path: Path, branch: str, default: str) -> None:
     if path.exists():
         raise FailError(f"{path} already exists; reuse it or pick another --path")
@@ -503,7 +528,8 @@ def cmd_checkout(a: argparse.Namespace) -> dict[str, Any]:
         source = Path(a.worktree_of)
         path = Path(a.path)
         _ = _git("fetch", "--quiet", "origin", cwd=source)
-        default = _default_branch(source)
+        default = _remote_default_branch(source)
+        _fetch_default(checkout=source, default=default)
         _add_worktree(source=source, path=path, branch=a.branch, default=default)
     else:
         path = Path(a.path)
@@ -516,7 +542,8 @@ def cmd_checkout(a: argparse.Namespace) -> dict[str, Any]:
             raise FailError(f"{path} does not exist; pass --repo to clone it")
         else:
             _ = _run(cmd=["gh", "repo", "clone", a.repo, str(path)])
-        default = _default_branch(path)
+        default = _remote_default_branch(path)
+        _fetch_default(checkout=path, default=default)
         if _has_ref(checkout=path, ref=f"refs/heads/{a.branch}"):
             _ = _git("switch", a.branch, cwd=path)
         elif _has_ref(checkout=path, ref=f"refs/remotes/origin/{a.branch}"):
@@ -692,12 +719,13 @@ def cmd_push(a: argparse.Namespace) -> dict[str, Any]:
         raise FailError(f"refusing to push the default branch {branch}")
     _require_no_leaks(checkout=checkout, branch=branch, default=default, chain_file=a.chain)
     _ = _git("push", "-u", "origin", branch, cwd=checkout)
-    _ = _git("fetch", "--quiet", "origin", default, cwd=checkout)
-    return {
-        "branch": branch,
-        "sha": _git("rev-parse", "HEAD", cwd=checkout).strip(),
-        "behind_default": _behind_default(checkout=checkout, default=default),
-    }
+    pushed: dict[str, Any] = {"branch": branch, "sha": _git("rev-parse", "HEAD", cwd=checkout).strip()}
+    try:
+        _fetch_default(checkout=checkout, default=default)
+    except FailError as e:
+        # the push already went through, so only the behind_default report is lost
+        return pushed | {"behind_default": None, "behind_default_error": str(e)}
+    return pushed | {"behind_default": _behind_default(checkout=checkout, default=default)}
 
 
 def cmd_net_diff(a: argparse.Namespace) -> dict[str, Any]:

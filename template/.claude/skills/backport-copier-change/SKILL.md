@@ -36,7 +36,7 @@ $BP checkout --branch B --path P [--repo OWNER/NAME]       # clone or fetch, cle
 $BP checkout --branch B --path P --worktree-of <origin checkout>   # the originating repo: a new worktree
 $BP behind --checkout P [--parent-checkout P2]   # `_commit` against the parent template's newest tag
 $BP behind --repo OWNER/NAME         # the same, read from its default branch: no checkout needed
-$BP push --checkout P --chain <chain.json>   # check commit messages and changes if public, push, print the full head SHA and behind_default
+$BP push --checkout P --chain <chain.json>   # check commit messages and changes if public, push, print the full head SHA and behind_default (null, with behind_default_error, when the fetch after the push failed: the push itself went through)
 $BP net-diff --checkout P --base SHA  # net change since SHA, the commit before a copier pull; only_commit_changed for re-pins
 $BP ci --repo OWNER/NAME --sha SHA  # wait for every CI run on that commit (the repo's wait-for-ci task); on a failure, which jobs need a fix
 $BP scan --chain <chain.json> --repo R --file F   # private repo names F would leak into public R
@@ -224,7 +224,11 @@ gets a worktree off its fresh default branch. That holds only for a new branch: 
 resumes a branch that already exists, locally or on origin (such as one the change was piloted
 on), as it is. Its `behind_default` counts the commits the branch lacks from its default branch:
 when it is above 0, run `update-branch` on that checkout (with `--chain`) before anything else,
-so the pulls and their CI land on today's default branch. Track each repo's checkout path,
+so the pulls and their CI land on today's default branch. When the branch already has an open PR,
+pause its AI reviewer first (`$BP pause`, as in Step 7.2), since the merge brings nothing of the
+PR's own to review, and settle any conflicts as in Step 7.1. Once `update-branch` has pushed the
+merge, post the reviewer's resume command (for CodeRabbit, `@coderabbitai resume`), so the pushes
+that follow are reviewed. Track each repo's checkout path,
 commits, CI run, PR and tag in bd, each note written after the verb's JSON confirms the step,
 never before it. A later session reruns `checkout` with the same branch and a path in its own
 scratchpad, which resumes the pushed branch (see Resuming).
@@ -295,7 +299,15 @@ For each next repo in the chain file's order, each pulling its own parent templa
 5. `push`, `ci`. Green means the next repo can pull this repo's new SHA. When `push` reports
    `behind_default` above 0, the default branch moved during the backport: run `update-branch`
    (with `--chain`), and `ci` on the head it pushes rather than on the push's, before the next
-   repo pulls.
+   repo pulls. Once the repo's PR is open, the `pr-branch-up-to-date` hook refuses that push
+   instead: merge the default branch in as the hook says, then `push` and `ci`. When `push`
+   reports `behind_default` null, the fetch after the push failed (`behind_default_error` says
+   why; the push itself went through): once that is fixed, run `checkout` again with the same
+   branch and path, which fetches and reports `behind_default`, and handle that count as above
+   before the next repo pulls. Leave the PR's AI
+   reviewer running: the push carries the new pulls, which it has to review anyway. Pause a
+   reviewer only for a push that brings nothing of the PR's own, such as a merge of the default
+   branch alone (Steps 3 and 7.1) or a re-pin (Step 7.2).
 
 A repo's steps 1-4 need only its parent's push to be green, so while one sibling's CI runs,
 start the next sibling's pull. Hold the next sibling's push until the running CI is green: a
@@ -375,6 +387,10 @@ For each repo:
        carrying it is pushed here, run address-pr-comments on this PR again to reply on those
        threads, linking the pull commit.
 
+     When the `pr-branch-up-to-date` hook refuses its push, merge the default branch in as the
+     hook says and run address-pr-comments with `--resume` to push and post, with the reviewer
+     left running: the push carries the fixes, which it has to review anyway.
+
      When it reports, run `ci` on the `head` it pushed. The reply is what lets the reviewer
      accept or resolve the finding; an unanswered thread stays flagged. Findings a reviewer
      left in its review's body come as `pulls/reviews` entries, one per review.
@@ -384,8 +400,10 @@ For each repo:
      why (while a review is running, `ai-review` keeps waiting instead). With every earlier finding fixed
      or settled, judge `changed_since_last_review`, which counts only the branch's own commits.
      A **minor** change passes: files a hook regenerated, formatting, comments or prose, a
-     rename, or a fix that does what a reviewer's finding asked, whatever it touches, once the
-     reviewer has accepted or resolved that finding. Only a **substantial** change, one beyond
+     rename, a merge of the default branch without conflicts, or a fix that does what a
+     reviewer's finding asked, whatever it touches, once the reviewer has accepted or resolved
+     that finding. A merge of the default branch with hand-resolved conflicts is minor only when
+     every resolution keeps both sides' changes intact. Only a **substantial** change, one beyond
      what any finding asked (a different approach, new behavior, a new file), needs a review:
      with a `held_back` note, `review-watch` holds that PR until then and stops when the time
      comes (a hold over 10 minutes has already been told to the user as a `long_hold`). Once it
@@ -419,8 +437,12 @@ top, one level at a time:
    base it refuses, so first pause the PR's AI reviewer as for a re-pin (step 2), since a
    merge of the default branch brings nothing of the PR's own to review and `update-branch`
    pushes as soon as the merge is clean, then run `update-branch` on the checkout (with
-   `--chain`), `ci` on the new head, and the pre-merge check again. Run its `commands` in
-   order, each as its own command. Where the repo allows auto-merge (`auto_merge` in the
+   `--chain`). When it reports `conflicts` it has pushed nothing: resolve them as in Step 8.1,
+   and before `--finish` show the user each resolved file, how it was resolved and any behavior
+   it changes (Rules: Approval). When any resolution is not minor by Step 6.2, post the
+   reviewer's resume command (for CodeRabbit, `@coderabbitai resume`) before `--finish`, so the
+   reviewer sees the merge. Then `ci` on the new head, and the pre-merge check again. Run its
+   `commands` in order, each as its own command. Where the repo allows auto-merge (`auto_merge` in the
    output), the merge command turns it on, and GitHub merges once the required checks pass.
    If it fails, read `gh pr view N --repo R --json state,mergeStateStatus`: GitHub refuses to
    turn auto-merge on for a PR that has just become mergeable, so a PR still `OPEN` and `CLEAN`
@@ -444,9 +466,10 @@ top, one level at a time:
    covers these pause comments. Pause each PR just before its own push rather than the whole
    level up front, so a plan change mid-stream leaves no paused PR to resume. Then `push`,
    `ci`. When the default branch moved while the PR was open, the `pr-branch-up-to-date` hook
-   refuses that push: merge the default branch in as it says, still under the pause, then
-   `push` and `ci`. The pre-merge check's `ai-review` then reports `head_not_reviewed`,
-   which a `_commit`-only change, or one that only merges the default branch, passes as minor.
+   refuses that push: merge the default branch in as it says, still under the pause, settle
+   any conflicts with the user as in step 1, then `push` and `ci`. The pre-merge check's
+   `ai-review` then reports `head_not_reviewed`, which a `_commit`-only change passes as minor,
+   and a merge of the default branch as Step 6.2 judges it.
    A PR whose description tells the reviewer to skip it needs no pause: it reports `ignored`,
    re-pin or not.
 3. **Delete a template's branch** once every child of it is re-pinned and pushed:
