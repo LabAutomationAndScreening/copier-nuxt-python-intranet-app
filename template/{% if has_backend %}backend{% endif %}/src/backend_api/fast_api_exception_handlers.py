@@ -16,7 +16,7 @@ from fastapi import FastAPI
 from fastapi import Request
 from fastapi import params
 from fastapi import status
-from fastapi.dependencies.models import Dependant
+from fastapi.dependencies.models import Dependant  # 'dependant' is FastAPI's term  # spellchecker:disable-line
 from fastapi.dependencies.utils import get_flat_params
 from fastapi.dependencies.utils import get_validation_alias
 from fastapi.exceptions import RequestValidationError
@@ -556,19 +556,21 @@ def _parameter_outside_the_path_cannot_fail(field_info: FieldInfo) -> bool:
     return False
 
 
-def _takes_a_parameter_model(dependant: Dependant) -> bool:
+def _takes_a_parameter_model(
+    route_dependency: Dependant,  # 'dependant' is FastAPI's term  # spellchecker:disable-line
+) -> bool:
     """Whether a route or any of its dependencies reads a query, header or cookie parameter model.
 
-    This reads each dependant's own parameters, before get_flat_params() swaps a model for its fields: a model with no
-    fields leaves nothing behind once swapped.
+    This reads each dependency's own parameters, before get_flat_params() swaps a model for its fields: a model with
+    no fields leaves nothing behind once swapped.
     """
-    dependants = [dependant]
-    while len(dependants) > 0:
-        current = dependants.pop()
+    to_visit = [route_dependency]
+    while len(to_visit) > 0:
+        current = to_visit.pop()
         for field in [*current.query_params, *current.header_params, *current.cookie_params]:
             if _names_a_model(field.field_info.annotation):
                 return True
-        dependants.extend(current.dependencies)
+        to_visit.extend(current.dependencies)
     return False
 
 
@@ -592,7 +594,7 @@ def _names_a_model(annotation: object) -> bool:
 # itself through openapi_extra (e.g. {"x-no-validation-error": True}), which FastAPI merges into the generated
 # operation, and custom_openapi() drops the marker and the 422 for marked operations only. That would replace this
 # inference and its reliance on FastAPI internals (iter_route_contexts, get_flat_params, get_validation_alias, the
-# Dependant tree's parameter lists, and Starlette's compile_path).
+# dependency tree's parameter lists, and Starlette's compile_path).
 def _inputs_cannot_fail_validation(route_context: RouteContext) -> bool:
     """Whether every value a route validates, including its dependencies' parameters, is valid whatever is sent.
 
@@ -600,7 +602,7 @@ def _inputs_cannot_fail_validation(route_context: RouteContext) -> bool:
     `str` its route's path doesn't convert, and a parameter from elsewhere in the request only when it is an optional
     plain string. Any constraint or validator attached through `Annotated` (a length limit, a pattern, an
     AfterValidator) lands in the field's metadata and can fail, even one that leaves the parameter's OpenAPI schema a
-    plain string, which is why this reads the route's dependant rather than the generated schema.
+    plain string, which is why this reads the route's dependency tree rather than the generated schema.
 
     A parameter model (`Annotated[Filters, Query()]`, or `Filters | None`) keeps the 422 whatever its fields:
     get_flat_params() swaps every model for the model's own fields, which drops the model-level rules that can reject
@@ -614,9 +616,9 @@ def _inputs_cannot_fail_validation(route_context: RouteContext) -> bool:
     path = route_context.path
     assert path is not None, f"Expected APIRoute {route_context.name} to have a path"
     _, _, path_convertors = compile_path(path)
-    if _takes_a_parameter_model(route_context.dependant):
+    if _takes_a_parameter_model(route_context.dependant):  # 'dependant' is FastAPI's term  # spellchecker:disable-line
         return False
-    for field in get_flat_params(route_context.dependant):
+    for field in get_flat_params(route_context.dependant):  # 'dependant' is FastAPI's term  # spellchecker:disable-line
         field_info = field.field_info
         if len(field_info.metadata) > 0:
             return False
