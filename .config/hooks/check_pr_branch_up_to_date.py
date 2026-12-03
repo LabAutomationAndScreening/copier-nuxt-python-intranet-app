@@ -27,8 +27,13 @@ The pull requests are looked up in the repo being pushed to and, when it is a fo
 whose head is the branch in the repo being pushed to count: a pull request from a same-named branch in someone else's
 fork is not this one. The base's tip is read from the pull request's own repo, so a fork's stale copy of the base
 doesn't hide that the branch is behind. A shallow clone can't show whether the commit contains that tip, so its push
-is refused with a note to fetch the full history instead. Everything about GitHub goes through the GitHub CLI, which
-has to be installed and logged in: when it can't answer, the push is refused, so the check is never skipped silently.
+is refused with a note to fetch the full history instead. If that refusal gets in the way often for people who work in
+shallow clones on purpose, a way to check such a push without the history: ask GitHub whether the pull request's
+current head already contains the base (a compare of the base with the head), and check locally that the pushed
+commit only adds commits on top of that head; let the push through when both hold, and refuse it otherwise.
+
+Everything about GitHub goes through the GitHub CLI, which has to be installed and logged in: when it can't answer,
+the push is refused, so the check is never skipped silently.
 """
 
 import json
@@ -43,13 +48,16 @@ from urllib.parse import quote
 HOOK_ID = "pr-branch-up-to-date"
 BRANCH_REF_PREFIX = "refs/heads/"
 # https://host/owner/name.git, ssh://git@host/owner/name.git and git@host:owner/name.git, each also without the .git,
-# which GitHub doesn't require (a GitHub Codespace clones without it)
-GITHUB_REMOTE_URL = re.compile(r"^(?:https://|ssh://git@|git@)(?P<host>[^/:]+)[/:](?P<slug>[^/]+/[^/]+?)(?:\.git)?$")
+# which GitHub doesn't require (a GitHub Codespace clones without it); the https form may carry credentials
+# (https://user:token@host/...), as a CI job's remote often does
+GITHUB_REMOTE_URL = re.compile(
+    r"^(?:https://(?:[^@/]+@)?|ssh://git@|git@)(?P<host>[^/:@]+)[/:](?P<slug>[^/]+/[^/]+?)(?:\.git)?$"
+)
 
 
 SKIP_INSTRUCTIONS = (
-    "To push without the base, skip this check for one push:\n"
-    f"    SKIP={HOOK_ID} git push\n"
+    "To push without the base, repeat your push with this check skipped:\n"
+    f"    SKIP={HOOK_ID} <your git push command>\n"
     "(a script that runs `git push` passes SKIP on to it). Skip it only as a deliberate decision to\n"
     "leave the branch behind for this push, such as while the base is broken, never just to get a push\n"
     "through."
@@ -99,11 +107,28 @@ def _gh(*args: str, host: str) -> str:
         raise CheckError(f"`gh {' '.join(args)}` failed:\n{(e.stdout + e.stderr).strip()}") from e
 
 
+def _without_credentials(url: str) -> str:
+    """Return the URL to print in its place: git hands the hook the push URL as configured, credentials included.
+
+    Only an http(s) URL's user name and password are dropped: an ssh URL's "git@" names the account to connect as,
+    not a secret, and a command printed without it would fail.
+    """
+    scheme, separator, rest = url.partition("://")
+    if separator == "":
+        return url
+    if not scheme.startswith("http"):
+        return url
+    authority, slash, path = rest.partition("/")
+    if "@" not in authority:
+        return url
+    return f"{scheme}://{authority.rsplit('@', 1)[1]}{slash}{path}"
+
+
 def _push_target(*, remote_ref: str) -> PushTarget:
     remote_url = os.environ["PRE_COMMIT_REMOTE_URL"]
     match = GITHUB_REMOTE_URL.match(remote_url)
     if match is None:
-        raise CheckError(f"The push remote's URL ({remote_url}) isn't a GitHub repository URL.")
+        raise CheckError(f"The push remote's URL ({_without_credentials(remote_url)}) isn't a GitHub repository URL.")
     return PushTarget(host=match["host"], repo=match["slug"], branch=remote_ref.removeprefix(BRANCH_REF_PREFIX))
 
 
@@ -222,7 +247,9 @@ def _pushed_branch_not_checked_out() -> str | None:
 
 
 def _behind_message(*, target: PushTarget, pull_request: OpenPullRequest) -> str:
-    fetch_from = os.environ["PRE_COMMIT_REMOTE_NAME"]
+    # the URL the push goes to, which the pull request and its base's tip were read from: the remote's name would fetch
+    # from its fetch URL, which may be another repo
+    fetch_from = _without_credentials(os.environ["PRE_COMMIT_REMOTE_URL"])
     if pull_request.repo != target.repo:
         fetch_from = f"https://{target.host}/{pull_request.repo}.git"
     commands: list[str] = []
@@ -233,19 +260,14 @@ def _behind_message(*, target: PushTarget, pull_request: OpenPullRequest) -> str
     # mapping covers it, which a --single-branch clone's doesn't, and a fork's remote doesn't name the base's repo
     commands.append(f"git fetch {shlex.quote(fetch_from)} {shlex.quote(pull_request.base)}")
     commands.append("git merge FETCH_HEAD")
-    if switch_to is None:
-        commands.append("git push")
-        push_again = ""
-    else:
-        push_again = "then repeat your push.\n"
+    # the push itself, not a bare `git push`, which would go to the branch's upstream rather than where it was going
     return (
         f"Refusing to push {target.branch}: its open pull request #{pull_request.number} is behind {pull_request.base}.\n"
         "\n"
         f"To fix it, merge {pull_request.base} in and push again:\n"
         + "".join(f"    {command}\n" for command in commands)
-        + push_again
-        + "\n"
-        + SKIP_INSTRUCTIONS
+        + "then repeat your push.\n"
+        "\n" + SKIP_INSTRUCTIONS
     )
 
 
@@ -256,7 +278,7 @@ def _shallow_message(*, target: PushTarget, pull_request: OpenPullRequest) -> st
         "\n"
         "To fix it, fetch the rest of the history and push again:\n"
         f"    git fetch --unshallow {shlex.quote(os.environ['PRE_COMMIT_REMOTE_NAME'])}\n"
-        "    git push\n"
+        "then repeat your push.\n"
         "\n" + SKIP_INSTRUCTIONS
     )
 
@@ -275,7 +297,16 @@ def _remote_has_branch(remote_ref: str) -> bool:
         return True
     if listed.returncode == 2:  # noqa: PLR2004 # git ls-remote --exit-code's status for "no matching ref"
         return False
-    raise CheckError(f"`git ls-remote {remote} {remote_ref}` failed:\n{listed.stderr.strip()}")
+    shown_remote = _without_credentials(remote)
+    command = f"git ls-remote {shown_remote} {remote_ref}"
+    if shown_remote != remote:
+        # git's own messages leave credentials out, but a trace (turned on by an environment variable or by config)
+        # writes the command git ran, URL included, so with credentials in the URL its output isn't quoted at all
+        raise CheckError(
+            f"`{command}` failed. Its output is left out because the push URL carries credentials: run it against "
+            "the push URL to see why."
+        )
+    raise CheckError(f"`{command}` failed:\n{listed.stderr.strip()}")
 
 
 def _pushed_commit(remote_ref: str) -> str | None:
