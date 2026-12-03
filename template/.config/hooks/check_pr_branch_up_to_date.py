@@ -43,6 +43,7 @@ import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
+from dataclasses import replace
 from urllib.parse import quote
 
 HOOK_ID = "pr-branch-up-to-date"
@@ -53,6 +54,9 @@ BRANCH_REF_PREFIX = "refs/heads/"
 GITHUB_REMOTE_URL = re.compile(
     r"^(?:https://(?:[^@/]+@)?|ssh://git@|git@)(?P<host>[^/:@]+)[/:](?P<slug>[^/]+/[^/]+?)(?:\.git)?$"
 )
+# GitHub's SSH over the HTTPS port, for networks that block port 22: its host and port stand in for github.com's
+# (https://docs.github.com/en/authentication/troubleshooting-ssh/using-ssh-over-the-https-port)
+SSH_OVER_HTTPS_PORT = re.compile(r"^ssh://git@ssh\.github\.com:443/")
 
 
 SKIP_INSTRUCTIONS = (
@@ -126,7 +130,8 @@ def _without_credentials(url: str) -> str:
 
 def _push_target(*, remote_ref: str) -> PushTarget:
     remote_url = os.environ["PRE_COMMIT_REMOTE_URL"]
-    match = GITHUB_REMOTE_URL.match(remote_url)
+    # only to read the repo and API host: git keeps using the URL as given
+    match = GITHUB_REMOTE_URL.match(SSH_OVER_HTTPS_PORT.sub("ssh://git@github.com/", remote_url))
     if match is None:
         raise CheckError(f"The push remote's URL ({_without_credentials(remote_url)}) isn't a GitHub repository URL.")
     return PushTarget(host=match["host"], repo=match["slug"], branch=remote_ref.removeprefix(BRANCH_REF_PREFIX))
@@ -141,18 +146,24 @@ def _same_repo(slug: str, other: str) -> bool:
 class PushedRepo:
     # the owner's login as GitHub spells it, whatever case the remote URL uses
     owner: str
+    # owner/name as GitHub has it now: a remote URL may still name a renamed repo by its old name, which GitHub
+    # redirects, while pull requests report the new one
+    repo: str
     # the repos whose open pull requests may have the pushed branch as their head: the pushed repo, and its parent
     # when it is a fork
     repos_to_search: list[str]
 
 
 def _pushed_repo(target: PushTarget) -> PushedRepo:
-    viewed = json.loads(_gh("repo", "view", f"{target.host}/{target.repo}", "--json", "owner,parent", host=target.host))
-    repos = [target.repo]
+    viewed = json.loads(
+        _gh("repo", "view", f"{target.host}/{target.repo}", "--json", "owner,name,parent", host=target.host)
+    )
+    current = f"{viewed['owner']['login']}/{viewed['name']}"
+    repos = [current]
     parent = viewed["parent"]
     if parent is not None:
         repos.append(f"{parent['owner']['login']}/{parent['name']}")
-    return PushedRepo(owner=viewed["owner"]["login"], repos_to_search=repos)
+    return PushedRepo(owner=viewed["owner"]["login"], repo=current, repos_to_search=repos)
 
 
 def _open_pull_requests(*, target: PushTarget, owner: str, repo: str) -> list[OpenPullRequest]:
@@ -232,7 +243,7 @@ def _pushed_branch_not_checked_out() -> str | None:
     """
     local_ref = os.environ["PRE_COMMIT_LOCAL_BRANCH"]
     if not local_ref.startswith(BRANCH_REF_PREFIX):
-        # HEAD is the checkout itself, and a bare commit has no branch to merge into
+        # HEAD, the checkout itself (a commit pushed by name never gets here: _commit_pushed_by_name handles it)
         return None
     local_branch = local_ref.removeprefix(BRANCH_REF_PREFIX)
     checked_out = subprocess.run(
@@ -246,28 +257,56 @@ def _pushed_branch_not_checked_out() -> str | None:
     return local_branch
 
 
+def _commit_pushed_by_name() -> str | None:
+    """Return the push's source when it names a commit rather than a branch or HEAD, as in `git push origin 1a2b3c:x`.
+
+    Git hands the hook the source as typed (a SHA, or an expression like HEAD~1), and a merge into a branch leaves that
+    commit as it is, so repeating the push would push the same commit again.
+    """
+    local_ref = os.environ["PRE_COMMIT_LOCAL_BRANCH"]
+    if local_ref == "HEAD":
+        return None
+    if local_ref.startswith(BRANCH_REF_PREFIX):
+        return None
+    return local_ref
+
+
 def _behind_message(*, target: PushTarget, pull_request: OpenPullRequest) -> str:
     # the URL the push goes to, which the pull request and its base's tip were read from: the remote's name would fetch
     # from its fetch URL, which may be another repo
     fetch_from = _without_credentials(os.environ["PRE_COMMIT_REMOTE_URL"])
     if pull_request.repo != target.repo:
         fetch_from = f"https://{target.host}/{pull_request.repo}.git"
-    commands: list[str] = []
-    switch_to = _pushed_branch_not_checked_out()
-    if switch_to is not None:
-        commands.append(f"git switch {shlex.quote(switch_to)}")
     # FETCH_HEAD rather than <remote>/<base>: a fetch by name updates <remote>/<base> only where the clone's fetch
     # mapping covers it, which a --single-branch clone's doesn't, and a fork's remote doesn't name the base's repo
-    commands.append(f"git fetch {shlex.quote(fetch_from)} {shlex.quote(pull_request.base)}")
-    commands.append("git merge FETCH_HEAD")
-    # the push itself, not a bare `git push`, which would go to the branch's upstream rather than where it was going
+    merge = [f"git fetch {shlex.quote(fetch_from)} {shlex.quote(pull_request.base)}", "git merge FETCH_HEAD"]
+    pushed_commit = _commit_pushed_by_name()
+    if pushed_commit is not None:
+        remote = shlex.quote(_without_credentials(os.environ["PRE_COMMIT_REMOTE_NAME"]))
+        commands = [
+            f"git switch --create <new-branch> {shlex.quote(pushed_commit)}",
+            *merge,
+            f"git push {remote} HEAD:{shlex.quote(target.branch)}",
+        ]
+        how = f"merge {pull_request.base} into a new branch at the commit you pushed, and push that"
+        closing = ""
+    else:
+        commands = []
+        switch_to = _pushed_branch_not_checked_out()
+        if switch_to is not None:
+            commands.append(f"git switch {shlex.quote(switch_to)}")
+        commands.extend(merge)
+        how = f"merge {pull_request.base} in and push again"
+        # the push itself, not a bare `git push`, which would go to the branch's upstream rather than where it was going
+        closing = "then repeat your push.\n"
     return (
         f"Refusing to push {target.branch}: its open pull request #{pull_request.number} is behind {pull_request.base}.\n"
         "\n"
-        f"To fix it, merge {pull_request.base} in and push again:\n"
+        f"To fix it, {how}:\n"
         + "".join(f"    {command}\n" for command in commands)
-        + "then repeat your push.\n"
-        "\n" + SKIP_INSTRUCTIONS
+        + closing
+        + "\n"
+        + SKIP_INSTRUCTIONS
     )
 
 
@@ -277,7 +316,8 @@ def _shallow_message(*, target: PushTarget, pull_request: OpenPullRequest) -> st
         f"{pull_request.base}, the base of its open pull request #{pull_request.number}.\n"
         "\n"
         "To fix it, fetch the rest of the history and push again:\n"
-        f"    git fetch --unshallow {shlex.quote(os.environ['PRE_COMMIT_REMOTE_NAME'])}\n"
+        # a push straight to a URL hands the hook that URL, credentials included, as the remote's name
+        f"    git fetch --unshallow {shlex.quote(_without_credentials(os.environ['PRE_COMMIT_REMOTE_NAME']))}\n"
         "then repeat your push.\n"
         "\n" + SKIP_INSTRUCTIONS
     )
@@ -338,6 +378,7 @@ def _refusal() -> str | None:
         return None
     target = _push_target(remote_ref=remote_ref)
     pushed_repo = _pushed_repo(target)
+    target = replace(target, repo=pushed_repo.repo)
     for repo in pushed_repo.repos_to_search:
         for pull_request in _open_pull_requests(target=target, owner=pushed_repo.owner, repo=repo):
             base_tip = _base_tip(target=target, pull_request=pull_request)
