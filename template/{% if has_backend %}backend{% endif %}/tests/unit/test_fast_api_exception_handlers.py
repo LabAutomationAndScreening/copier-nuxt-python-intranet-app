@@ -769,10 +769,10 @@ def test_Given_a_route_documenting_a_problem__When_the_route_raises_it__Then_the
     documented_example = documented_app.openapi()["paths"][_DOCUMENTED_PROBLEM_ROUTE][
         _DOCUMENTED_PROBLEM_ROUTE_METHOD.lower()
     ]["responses"][str(status_code)]["content"][PROBLEM_JSON_MEDIA_TYPE]["example"]
-    sent = problem_model.model_validate(response.json())
     documented = problem_model.model_validate(documented_example)
 
     assert response.status_code == status_code
+    sent = problem_model.model_validate(response.json())
     assert set(response.json()) == set(documented_example)
     assert sent.model_dump(exclude={"trace_id"}) == documented.model_dump(exclude={"trace_id"})
 
@@ -794,10 +794,10 @@ def test_Given_a_route_documenting_a_problem_by_named_examples__When_the_route_r
     documented_example = documented_app.openapi()["paths"][_DOCUMENTED_PROBLEM_ROUTE][
         _DOCUMENTED_PROBLEM_ROUTE_METHOD.lower()
     ]["responses"][str(status_code)]["content"][PROBLEM_JSON_MEDIA_TYPE]["examples"][example_name]["value"]
-    sent = ProblemDetails.model_validate(response.json())
     documented = ProblemDetails.model_validate(documented_example)
 
     assert response.status_code == status_code
+    sent = ProblemDetails.model_validate(response.json())
     assert set(response.json()) == set(documented_example)
     assert sent.model_dump(exclude={"trace_id"}) == documented.model_dump(exclude={"trace_id"})
 
@@ -813,9 +813,8 @@ def test_Given_the_validation_problem_details_schema_example__When_its_request_i
     # the example describes a query parameter that isn't a boolean, which a random string never is
     response = client.get(documented.instance, params={documented_issue.parameter: str(uuid4())})
 
-    sent = ValidationProblemDetails.model_validate(response.json())
-
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    sent = ValidationProblemDetails.model_validate(response.json())
     assert set(response.json()) == set(documented_example)
     assert sent.model_dump(exclude={"trace_id"}) == documented.model_dump(exclude={"trace_id"})
 
@@ -832,11 +831,8 @@ class TestGivenARouteTakingAJsonBody:
 
         response = self.client.post(_BODY_ROUTE, json={wire_name: str(uuid4())})
 
-        status_code = response.status_code
-        body = response.json()
-
-        assert status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-        problem = ValidationProblemDetails.model_validate(body)
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        problem = ValidationProblemDetails.model_validate(response.json())
         assert len(problem.errors) == 1
         issue = problem.errors[0]
         assert issue.pointer == f"#/{wire_name}"
@@ -882,11 +878,8 @@ class TestGivenARouteTakingAJsonBody:
 
         response = self.client.post(_BODY_ROUTE, json={count_wire_name: random.randint(1, 100), sizes_wire_name: sizes})
 
-        status_code = response.status_code
-        body = response.json()
-
-        assert status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-        problem = ValidationProblemDetails.model_validate(body)
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        problem = ValidationProblemDetails.model_validate(response.json())
         assert len(problem.errors) == 1
         assert problem.errors[0].pointer == f"#/{sizes_wire_name}/{invalid_index}"
 
@@ -900,11 +893,8 @@ class TestGivenARouteTakingAJsonBody:
 
         response = self.client.post(_BODY_ROUTE, json={count_wire_name: str(uuid4()), sizes_wire_name: invalid_sizes})
 
-        status_code = response.status_code
-        body = response.json()
-
-        assert status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-        problem = ValidationProblemDetails.model_validate(body)
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        problem = ValidationProblemDetails.model_validate(response.json())
         assert len(problem.errors) == 1 + further_invalid_count
         first_issue = problem.errors[0]
         assert first_issue.pointer == f"#/{count_wire_name}"
@@ -915,11 +905,8 @@ class TestGivenARouteTakingAJsonBody:
     ):
         response = self.client.post(_BODY_ROUTE)
 
-        status_code = response.status_code
-        body = response.json()
-
-        assert status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-        problem = ValidationProblemDetails.model_validate(body)
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        problem = ValidationProblemDetails.model_validate(response.json())
         assert len(problem.errors) == 1
         issue = problem.errors[0]
         assert issue.pointer == WHOLE_BODY_POINTER
@@ -933,11 +920,8 @@ class TestGivenARouteTakingAJsonBody:
 
         response = self.client.post(_BODY_ROUTE, content=unquoted_text, headers={"Content-Type": "application/json"})
 
-        status_code = response.status_code
-        body = response.json()
-
-        assert status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-        problem = ValidationProblemDetails.model_validate(body)
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        problem = ValidationProblemDetails.model_validate(response.json())
         assert len(problem.errors) == 1
         issue = problem.errors[0]
         assert issue.pointer == WHOLE_BODY_POINTER
@@ -966,11 +950,12 @@ class TestExceptionHandlers:
         self.spied_uuid_generator.assert_called_once()
         expected_uuid = str(self.spied_uuid_generator.spy_return)
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        problem = ValidationProblemDetails.model_validate(response.json())
+        self.spied_logger_warning.assert_called_once()
+        log_message = logged_message(self.spied_logger_warning)
         assert response.headers["Content-Type"] == "application/problem+json"
         assert "Access-Control-Allow-Origin" in response.headers
         assert "Access-Control-Allow-Credentials" in response.headers
-
-        problem = ValidationProblemDetails.model_validate(response.json())
         assert problem.type == "about:blank"
         assert problem.title == "Validation Error"
         assert problem.status == status.HTTP_422_UNPROCESSABLE_CONTENT
@@ -982,8 +967,6 @@ class TestExceptionHandlers:
         assert issue.code == "bool_parsing"
         assert "valid boolean" in issue.detail
         assert problem.detail == f"{issue.parameter}: {issue.detail}"
-        self.spied_logger_warning.assert_called_once()
-        log_message = logged_message(self.spied_logger_warning)
         assert expected_uuid in log_message
         assert _ARBITRARY_ROUTE_METHOD in log_message
         assert _ARBITRARY_ROUTE in log_message
@@ -1009,10 +992,12 @@ class TestExceptionHandlers:
         self.spied_uuid_generator.assert_called_once()
         expected_uuid = str(self.spied_uuid_generator.spy_return)
         assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+        problem = ProblemDetails.model_validate(response.json())
+        self.spied_logger_warning.assert_called_once()
+        log_message = logged_message(self.spied_logger_warning)
         assert response.headers["Content-Type"] == "application/problem+json"
         assert "Access-Control-Allow-Origin" in response.headers
         assert "Access-Control-Allow-Credentials" in response.headers
-        problem = ProblemDetails.model_validate(response.json())
         assert problem.type == "about:blank"
         assert problem.title == HTTPStatus(status.HTTP_405_METHOD_NOT_ALLOWED).phrase
         assert problem.status == status.HTTP_405_METHOD_NOT_ALLOWED
@@ -1020,8 +1005,6 @@ class TestExceptionHandlers:
         assert problem.error_type == "HTTPException"
         assert problem.instance == _ARBITRARY_ROUTE
         assert problem.trace_id == expected_uuid
-        self.spied_logger_warning.assert_called_once()
-        log_message = logged_message(self.spied_logger_warning)
         assert expected_uuid in log_message
         assert _METHOD_THE_ARBITRARY_ROUTE_DOES_NOT_ANSWER in log_message
         assert _ARBITRARY_ROUTE in log_message
@@ -1035,9 +1018,8 @@ class TestExceptionHandlers:
 
         response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
 
-        problem = ProblemDetails.model_validate(response.json())
-
         assert response.status_code == expected_status_code
+        problem = ProblemDetails.model_validate(response.json())
         assert json.loads(problem.detail) == expected_detail
 
     def test_Given_route_mocked_to_raise_an_http_exception_with_a_status_code_http_status_does_not_name__Then_the_problem_keeps_that_status__and_is_given_the_generic_title(
@@ -1050,9 +1032,8 @@ class TestExceptionHandlers:
 
         response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
 
-        problem = ProblemDetails.model_validate(response.json())
-
         assert response.status_code == expected_status_code
+        problem = ProblemDetails.model_validate(response.json())
         assert problem.status == expected_status_code
         assert problem.title == UNNAMED_STATUS_PROBLEM_TITLE
 
@@ -1066,11 +1047,8 @@ class TestExceptionHandlers:
 
         response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
 
-        status_code = response.status_code
-        body = response.json()
-
-        assert status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
-        problem = ValidationProblemDetails.model_validate(body)
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        problem = ValidationProblemDetails.model_validate(response.json())
         assert problem.title == HTTPStatus(status.HTTP_422_UNPROCESSABLE_CONTENT).phrase
         assert problem.detail == expected_detail
         assert problem.errors == []
@@ -1111,20 +1089,20 @@ class TestExceptionHandlers:
         self.spied_uuid_generator.assert_called_once()
         expected_uuid = str(self.spied_uuid_generator.spy_return)
         assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
+        problem = ProblemDetails.model_validate(response.json())
+        self.spied_logger_error.assert_called_once()
+        log_call_kwargs = self.spied_logger_error.call_args[1]
+        log_message = logged_message(self.spied_logger_error)
+        log_stack_trace = str(log_call_kwargs["exc_info"])
         assert response.headers["Content-Type"] == "application/problem+json"
         assert "Access-Control-Allow-Origin" in response.headers
         assert "Access-Control-Allow-Credentials" in response.headers
-        problem = ProblemDetails.model_validate(response.json())
         assert problem.type == "about:blank"
         assert problem.title == HTTPStatus(status.HTTP_500_INTERNAL_SERVER_ERROR).phrase
         assert problem.status == status.HTTP_500_INTERNAL_SERVER_ERROR
         assert expected_error_message in problem.detail
         assert problem.error_type == expected_error.__class__.__name__
         assert problem.instance == _ARBITRARY_ROUTE
-        self.spied_logger_error.assert_called_once()
-        log_call_kwargs = self.spied_logger_error.call_args[1]
-        log_message = logged_message(self.spied_logger_error)
-        log_stack_trace = str(log_call_kwargs["exc_info"])
         assert expected_uuid in log_message
         assert _ARBITRARY_ROUTE_METHOD in log_message
         assert _ARBITRARY_ROUTE in log_message
@@ -1148,20 +1126,20 @@ class TestExceptionHandlers:
         self.spied_uuid_generator.assert_called_once()
         expected_uuid = str(self.spied_uuid_generator.spy_return)
         assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
+        problem = ProblemDetails.model_validate(response.json())
+        self.spied_logger_error.assert_called_once()
+        log_call_kwargs = self.spied_logger_error.call_args[1]
+        log_message = logged_message(self.spied_logger_error)
+        log_stack_trace = str(log_call_kwargs["exc_info"])
         assert response.headers["Content-Type"] == "application/problem+json"
         assert "Access-Control-Allow-Origin" in response.headers
         assert "Access-Control-Allow-Credentials" in response.headers
-        problem = ProblemDetails.model_validate(response.json())
         assert problem.type == "about:blank"
         assert problem.title == HTTPStatus(status.HTTP_500_INTERNAL_SERVER_ERROR).phrase
         assert problem.status == status.HTTP_500_INTERNAL_SERVER_ERROR
         assert problem.detail == "An unexpected error occurred."
         assert problem.error_type == expected_error.__class__.__name__
         assert problem.instance == _ARBITRARY_ROUTE
-        self.spied_logger_error.assert_called_once()
-        log_call_kwargs = self.spied_logger_error.call_args[1]
-        log_message = logged_message(self.spied_logger_error)
-        log_stack_trace = str(log_call_kwargs["exc_info"])
         assert expected_uuid in log_message
         assert _ARBITRARY_ROUTE_METHOD in log_message
         assert _ARBITRARY_ROUTE in log_message
