@@ -172,11 +172,11 @@ repos:
     rev: 5cd68003238a7d47422b94d96a5fa492667cc92c  # frozen: 0.40.0
     hooks:
       - id: check-github-workflows
-      - id: check-jsonschema
-        name: check taskfiles
+      - id: check-taskfile
         # Task itself silently ignores unknown keys, so a typo'd key is only caught by the schema.
-        args: [--schemafile, 'https://taskfile.dev/schema.json']
-        files: ^(Taskfile\.yaml|\.config/taskfiles/[^/]+\.yaml)$
+        # The schema is vendored inside check-jsonschema, so the hook makes no network request; the
+        # override widens the hook's default (root Taskfile only) to the included taskfiles.
+        files: ^(Taskfile\.yaml|(template/)?\.config/taskfiles/[^/{]+\.yaml)$
 
   - repo: https://github.com/maresb/check-json5
     rev: bd4737432a2175617a9eeaa510ab369cbc1cbd3d  # frozen: v1.0.1
