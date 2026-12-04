@@ -68,12 +68,12 @@ def test_Given_stop_requested__When_stop_completed_before_deadline__Then_process
     force_exit_after_seconds = 0.05
     server_control = ServerControl(stop_event=threading.Event(), force_exit_after_seconds=force_exit_after_seconds)
     server_control.request_stop(exit_code=random.randint(1, 255))
+    assert server_control.stop_event.is_set()
 
     server_control.stop_completed()
 
     forced_exit_happened = force_exit_recorder.called.wait(timeout=force_exit_after_seconds * 10)
 
-    assert server_control.stop_event.is_set()
     assert forced_exit_happened is False
     force_exit_recorder.os_exit.assert_not_called()
 
