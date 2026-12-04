@@ -2,7 +2,7 @@
 import { fileURLToPath } from "node:url";
 
 import { faker } from "@faker-js/faker";
-import type { APIRequestContext, APIResponse } from "@playwright/test";
+import type { APIRequestContext } from "@playwright/test";
 import { startSeparateBuiltBackend } from "~~/tests/e2e/built-backend";
 import {
   composeServiceContainerId,
@@ -48,7 +48,6 @@ test.describe("API routing", () => {
 });
 
 interface ObservedContainerExit {
-  response: APIResponse;
   exitCodes: string[];
   logs: string;
 }
@@ -65,13 +64,13 @@ async function callRouteAndObserveContainerExit({
   const requestedAt = new Date().toISOString();
 
   const response = await request.post(`${backendBaseUrl()}${route}`);
+  expect(response.ok()).toBe(true);
 
   // the compose file uses restart: unless-stopped, so Docker brings the backend back after either exit code;
   // waiting for it to be healthy again also leaves the shared backend usable by the specs that run after this one
   await waitForContainerRestart({ containerId, previousRestartCount });
   await waitForComposeHealthy({ composeFile: dockerComposeFile });
   return {
-    response,
     exitCodes: containerExitCodesSince({ containerId, since: requestedAt }),
     logs: containerLogsSince({ containerId, since: requestedAt }),
   };
@@ -87,7 +86,6 @@ test.describe("Given the backend running under docker-compose", () => {
 
     const observed = await callRouteAndObserveContainerExit({ request, route: "/api/restart" });
 
-    expect(observed.response.ok()).toBe(true);
     expect(observed.exitCodes).toEqual(["1"]);
     expect(observed.logs).toContain("Application shutdown complete.");
   });
@@ -97,14 +95,12 @@ test.describe("Given the backend running under docker-compose", () => {
 
     const observed = await callRouteAndObserveContainerExit({ request, route: "/api/shutdown" });
 
-    expect(observed.response.ok()).toBe(true);
     expect(observed.exitCodes).toEqual(["0"]);
     expect(observed.logs).toContain("Application shutdown complete.");
   });
 });
 
 interface ObservedProcessExit {
-  response: APIResponse;
   exitCode: number | null;
   output: string;
 }
@@ -119,8 +115,9 @@ async function callRouteAndObserveProcessExit({
   const backend = await startSeparateBuiltBackend({ port: await getRandomOpenPort() });
   try {
     const response = await request.post(`${backend.baseUrl}${route}`);
+    expect(response.ok()).toBe(true);
     const exitCode = await backend.exited;
-    return { response, exitCode, output: backend.output() };
+    return { exitCode, output: backend.output() };
   } finally {
     backend.stop();
   }
@@ -134,7 +131,6 @@ test.describe("Given the backend running as a built executable", () => {
 
     const observed = await callRouteAndObserveProcessExit({ request, route: "/api/restart" });
 
-    expect(observed.response.ok()).toBe(true);
     expect(observed.exitCode).toBe(1);
     expect(observed.output).toContain("Application shutdown complete.");
   });
@@ -144,7 +140,6 @@ test.describe("Given the backend running as a built executable", () => {
 
     const observed = await callRouteAndObserveProcessExit({ request, route: "/api/shutdown" });
 
-    expect(observed.response.ok()).toBe(true);
     expect(observed.exitCode).toBe(0);
     expect(observed.output).toContain("Application shutdown complete.");
   });
