@@ -75,8 +75,7 @@ repos:
       - id: end-of-file-fixer
         stages: [pre-commit]
         # the XML formatter hook doesn't leave a blank line at the end, so excluding XML files from this hook to avoid conflicts
-        # the extra trailing newline in the pull request template makes it easier to click there in the github console. The CLI that programmatically generates devcontainer-lock.json always ends the file incompatible with this hook.
-        exclude: |
+        exclude: | # the extra trailing newline in the pull request template makes it easier to click there in the github console. The CLI that programmatically generates devcontainer-lock.json always ends the file incompatible with this hook.
           (?x)^(
               \.github/pull_request_template.md|
               template/\.github/pull_request_template.md|
@@ -119,6 +118,7 @@ repos:
           (?x)^(
               .*/__snapshots__/.*|
               .*/vendor_files/.*|
+              template/.*|
           )$
         files: \.(vue|html)$
 
@@ -169,14 +169,14 @@ repos:
       - id: check-case-conflict
 
   - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: c4654a7e007c9619a5eb63c39a456572a0fa1851  # frozen: 0.38.0
+    rev: 5cd68003238a7d47422b94d96a5fa492667cc92c  # frozen: 0.40.0
     hooks:
       - id: check-github-workflows
-      - id: check-jsonschema
-        name: check taskfiles
+      - id: check-taskfile
         # Task itself silently ignores unknown keys, so a typo'd key is only caught by the schema.
-        args: [--schemafile, 'https://taskfile.dev/schema.json']
-        files: ^(Taskfile\.yaml|\.config/taskfiles/[^/]+\.yaml)$
+        # The schema is vendored inside check-jsonschema, so the hook makes no network request; the
+        # override widens the hook's default (root Taskfile only) to the included taskfiles.
+        files: ^(Taskfile\.yaml|(template/)?\.config/taskfiles/[^/{]+\.yaml)$
 
   - repo: https://github.com/maresb/check-json5
     rev: bd4737432a2175617a9eeaa510ab369cbc1cbd3d  # frozen: v1.0.1
@@ -293,6 +293,7 @@ repos:
         exclude: |
           (?x)^(
               (?:.*/)?generated/.*|
+              template/.*|
           )$
       - id: ruff
         name: ruff-non-src # tests, scripts and other non-source code
@@ -301,6 +302,7 @@ repos:
         exclude: |
           (?x)^(
               (?:.*/)?generated/.*|
+              template/.*|
           )$
       - id: ruff-format
         args: [--config=./.config/ruff.toml]
@@ -347,10 +349,12 @@ repos:
         types: [python]
         # exclude any generated code
         # flagging duplicate code for __all__ lists is a false positive
+        # exclude the template files---duplication within them will be discovered during CI of that template instantiation
         exclude: |
           (?x)^(
               (?:.*/)?generated/.*|
               .*__init__\.py|
+              template/.*|
           )$
         require_serial: true
         verbose: true{% endraw %}{% endif %}{% raw %}{% endraw %}{% if has_backend %}{% raw %}
@@ -362,6 +366,19 @@ repos:
         entry: '^\s*(async\s+)?def test_(_|\w*[^_]_(Then|When)_)'
         language: pygrep
         files: (^|/)test_[^/]*\.py$
+      - id: no-mock-assert-with-only-any
+        name: "use the matching assertion without arguments (assert_called_once(), assert_called(), assert_awaited_once() or assert_awaited()) instead of asserting a mock call whose arguments are all ANY, or add `# lint-ignore: no-mock-assert-with-only-any # <reason>` to the call"
+        # A call asserted with nothing but positional ANYs checks only how many arguments were passed, which reads as a
+        # value check that isn't there. The replacement keeps the rest of what the assertion checked:
+        # assert_called_once_with becomes assert_called_once, assert_called_with and assert_any_call become assert_called,
+        # assert_awaited_once_with becomes assert_awaited_once, and assert_awaited_with and assert_any_await become
+        # assert_awaited. When the argument count is what the test is about, the suppression comment can go
+        # on any line of the call, and must be followed by its reason as a separate `# <reason>` comment, spaced exactly as
+        # in the hook's name since no formatter normalizes it. Other comments inside the call don't stop the check.
+        entry: '\.assert_(called_once_with|called_with|any_call|awaited_once_with|awaited_with|any_await)\((?:\s|#(?! lint-ignore: no-mock-assert-with-only-any # \S(?=[^\n]*\w))[^\n]*\n)*(?:(?:\w+\.)*ANY\b(?:\s|#(?! lint-ignore: no-mock-assert-with-only-any # \S(?=[^\n]*\w))[^\n]*\n)*(?:,(?:\s|#(?! lint-ignore: no-mock-assert-with-only-any # \S(?=[^\n]*\w))[^\n]*\n)*)?)+\)(?![^\n]*# lint-ignore: no-mock-assert-with-only-any # \S(?=[^\n]*\w))'
+        language: pygrep
+        args: [--multiline]
+        types: [python]
 
   - repo: local
     hooks:
