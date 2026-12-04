@@ -119,6 +119,7 @@ repos:
           (?x)^(
               .*/__snapshots__/.*|
               .*/vendor_files/.*|
+              template/.*|
           )$
         files: \.(vue|html)$
 
@@ -293,6 +294,7 @@ repos:
         exclude: |
           (?x)^(
               (?:.*/)?generated/.*|
+              template/.*|
           )$
       - id: ruff
         name: ruff-non-src # tests, scripts and other non-source code
@@ -301,6 +303,7 @@ repos:
         exclude: |
           (?x)^(
               (?:.*/)?generated/.*|
+              template/.*|
           )$
       - id: ruff-format
         args: [--config=./.config/ruff.toml]
@@ -347,10 +350,12 @@ repos:
         types: [python]
         # exclude any generated code
         # flagging duplicate code for __all__ lists is a false positive
+        # exclude the template files---duplication within them will be discovered during CI of that template instantiation
         exclude: |
           (?x)^(
               (?:.*/)?generated/.*|
               .*__init__\.py|
+              template/.*|
           )$
         require_serial: true
         verbose: true{% endraw %}{% endif %}{% raw %}{% endraw %}{% if has_backend %}{% raw %}
