@@ -141,6 +141,8 @@ def resolve_src_url(src_path: str) -> str:
     return src_path
 
 
+# TODO: a key YAML quoted because it reads as a bool or null ('on', 'yes', 'null', ...) is not matched, so a
+# question with such a name is missed by new-questions and the commit check; handle it in the test-first rebuild.
 _TOP_LEVEL_KEY = re.compile(r"^([A-Za-z_][\w-]*):(?:[ \t]+(.*))?$")
 
 
@@ -979,7 +981,7 @@ def unrecorded_answers(*, project: Path, answers_file: str, draft: dict[str, Any
     The update task runs copier with --defaults, so copier saves a new question's default without asking; this makes
     sure every answer the update added was still decided, and is on the record, rather than accepted unseen.
     """
-    before = _top_level_values(_git("show", f"HEAD:{answers_file}", cwd=project))
+    before = _top_level_values(_git("show", f"HEAD:./{answers_file}", cwd=project))
     after = _top_level_values((project / answers_file).read_text(encoding="utf-8"))
     recorded = {answer["name"] for answer in _new_answers(draft)}
     missing: list[str] = []
@@ -1346,6 +1348,20 @@ def report_markdown(*, report: dict[str, Any], commits: list[dict[str, str]]) ->
     return "\n".join(lines) + "\n"
 
 
+def _code_span(text: str) -> str:
+    """Wrap text in a Markdown code span that survives the backticks inside it.
+
+    A code span ends at the first backtick run as long as its opening one, so the fence is one backtick longer than
+    the longest run in the text. The text here is JSON, which never starts or ends with a backtick, so it needs no
+    padding spaces.
+    """
+    longest = 0
+    for run in re.findall(r"`+", text):
+        longest = max(longest, len(run))
+    fence = "`" * (longest + 1)
+    return f"{fence}{text}{fence}"
+
+
 def _new_answers_markdown(answers: list[dict[str, Any]]) -> list[str]:
     if not answers:
         return []
@@ -1354,7 +1370,7 @@ def _new_answers_markdown(answers: list[dict[str, Any]]) -> list[str]:
         if answer.get("secret") is True:
             value = "secret, not shown"
         else:
-            value = f"`{json.dumps(answer['value'], ensure_ascii=False)}`"
+            value = _code_span(json.dumps(answer["value"], ensure_ascii=False))
         default = ""
         if answer["is_default"]:
             default = " (default)"
