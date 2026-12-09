@@ -110,6 +110,36 @@ def _uninstall_service() -> None:
         logger.warning("service remove exited %d: %s", remove.returncode, remove.stderr.decode())
 
 
+@dataclass(frozen=True)
+class CrashedService:
+    crash_dump_path: Path
+    bad_log_level: str
+
+
+def _log_crash_dump_diagnostics(*, log_folder: Path, start_result: subprocess.CompletedProcess[bytes]) -> None:
+    # When the poll loop times out without seeing the crash dump, the failure mode is invisible:
+    # could be SCM never started the worker, worker started but write hit OSError, or path
+    # resolved elsewhere. Capture state so the next CI failure points at a concrete branch.
+    logger.error("service start returncode=%d", start_result.returncode)
+    logger.error("service start stdout:\n%s", start_result.stdout.decode(errors="replace"))
+    logger.error("service start stderr:\n%s", start_result.stderr.decode(errors="replace"))
+    sc_query = _run_sc("query", WINDOWS_SERVICE_NAME)
+    logger.error("sc query returncode=%d output:\n%s", sc_query.returncode, sc_query.stdout.decode(errors="replace"))
+    if log_folder.exists():
+        logger.error("log_folder contents: %s", sorted(p.name for p in log_folder.iterdir()))
+    else:
+        logger.error("log_folder %s does not exist", log_folder)
+    # Pull the most recent Application event log entries for this service; LogErrorMsg from the
+    # win_service crash handler lands here when crash dump file write itself failed.
+    event_log = subprocess.run(
+        ["wevtutil", "qe", "Application", "/c:20", "/rd:true", "/f:text"],  # noqa: S607 # wevtutil is a Windows system binary always available in PATH
+        capture_output=True,
+        timeout=_SC_TIMEOUT,
+        check=False,
+    )
+    logger.error("recent Application event log entries:\n%s", event_log.stdout.decode(errors="replace"))
+
+
 @pytest.fixture
 def installed_service(tmp_path: Path):
     port = get_random_open_port()
@@ -198,36 +228,6 @@ def test_Given_service_started_then_stopped__When_healthcheck_called__Then_no_lo
             # serving. Windows can produce either depending on socket cleanup timing.
             return
     pytest.fail(f"Server still reachable {_STOP_TIMEOUT}s after service stop")
-
-
-@dataclass(frozen=True)
-class CrashedService:
-    crash_dump_path: Path
-    bad_log_level: str
-
-
-def _log_crash_dump_diagnostics(*, log_folder: Path, start_result: subprocess.CompletedProcess[bytes]) -> None:
-    # When the poll loop times out without seeing the crash dump, the failure mode is invisible:
-    # could be SCM never started the worker, worker started but write hit OSError, or path
-    # resolved elsewhere. Capture state so the next CI failure points at a concrete branch.
-    logger.error("service start returncode=%d", start_result.returncode)
-    logger.error("service start stdout:\n%s", start_result.stdout.decode(errors="replace"))
-    logger.error("service start stderr:\n%s", start_result.stderr.decode(errors="replace"))
-    sc_query = _run_sc("query", WINDOWS_SERVICE_NAME)
-    logger.error("sc query returncode=%d output:\n%s", sc_query.returncode, sc_query.stdout.decode(errors="replace"))
-    if log_folder.exists():
-        logger.error("log_folder contents: %s", sorted(p.name for p in log_folder.iterdir()))
-    else:
-        logger.error("log_folder %s does not exist", log_folder)
-    # Pull the most recent Application event log entries for this service; LogErrorMsg from the
-    # win_service crash handler lands here when crash dump file write itself failed.
-    event_log = subprocess.run(
-        ["wevtutil", "qe", "Application", "/c:20", "/rd:true", "/f:text"],  # noqa: S607 # wevtutil is a Windows system binary always available in PATH
-        capture_output=True,
-        timeout=_SC_TIMEOUT,
-        check=False,
-    )
-    logger.error("recent Application event log entries:\n%s", event_log.stdout.decode(errors="replace"))
 
 
 @pytest.mark.timeout(120)
