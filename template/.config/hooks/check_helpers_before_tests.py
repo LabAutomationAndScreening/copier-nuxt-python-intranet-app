@@ -5,9 +5,14 @@
 # You are welcome to make changes to this file in your repo if they are custom to your project,
 # but if the change should be shared with other projects, please backport it to the template repo.
 # =====================================================================================================
+# /// script
+# requires-python = ">=3.12"
+# ///
 import ast
+import io
 import re
 import sys
+import tokenize
 from pathlib import Path
 
 # a reason must follow as its own comment, holding at least one word
@@ -20,7 +25,6 @@ _HOW_TO_FIX = (
 
 
 def _test_case_name(member: ast.stmt) -> str | None:
-    """Return the member's name when pytest collects it as a test case, else None."""
     if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
         if member.name.startswith("test"):
             return member.name
@@ -33,7 +37,6 @@ def _test_case_name(member: ast.stmt) -> str | None:
 
 
 def _helper_name(member: ast.stmt) -> str | None:
-    """Return the name a helper defines, or None for a statement that defines none, such as an import."""
     if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
         return member.name
     if isinstance(member, ast.Assign):
@@ -43,9 +46,28 @@ def _helper_name(member: ast.stmt) -> str | None:
     return None
 
 
-def _misplaced_members_of_scope(*, path: str, lines: list[str], body: list[ast.stmt], prefix: str) -> list[str]:
+def _comments_by_line(source: str) -> dict[int, str]:
+    comments: dict[int, str] = {}
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type == tokenize.COMMENT:
+            comments[token.start[0]] = token.string
+    return comments
+
+
+def _is_suppressed(*, comments: dict[int, str], line: int) -> bool:
+    if line not in comments:
+        return False
+    if _SUPPRESSION.search(comments[line]) is None:
+        return False
+    return True
+
+
+def _misplaced_members_of_scope(*, path: str, comments: dict[int, str], body: list[ast.stmt], prefix: str) -> list[str]:
     problems: list[str] = []
     first_test_case: str | None = None
+    # TODO: statements nested in if/try/with blocks aren't looked into, so a helper or test case defined inside one
+    # goes unseen. No test file in this template chain does that today; if one starts to, treat those blocks'
+    # statements as part of the enclosing scope.
     for member in body:
         test_case_name = _test_case_name(member)
         if test_case_name is not None:
@@ -54,7 +76,7 @@ def _misplaced_members_of_scope(*, path: str, lines: list[str], body: list[ast.s
             if isinstance(member, ast.ClassDef):
                 problems.extend(
                     _misplaced_members_of_scope(
-                        path=path, lines=lines, body=member.body, prefix=f"{prefix}{member.name}."
+                        path=path, comments=comments, body=member.body, prefix=f"{prefix}{member.name}."
                     )
                 )
             continue
@@ -63,7 +85,7 @@ def _misplaced_members_of_scope(*, path: str, lines: list[str], body: list[ast.s
             continue
         if first_test_case is None:
             continue
-        if _SUPPRESSION.search(lines[member.lineno - 1]) is not None:
+        if _is_suppressed(comments=comments, line=member.lineno):
             continue
         problems.append(f"{path}:{member.lineno}: {prefix}{helper_name} follows {prefix}{first_test_case}")
     return problems
@@ -71,9 +93,8 @@ def _misplaced_members_of_scope(*, path: str, lines: list[str], body: list[ast.s
 
 def _misplaced_members(*, path: str) -> list[str]:
     source = Path(path).read_text(encoding="utf-8")
-    lines = source.splitlines()
     tree = ast.parse(source)
-    return _misplaced_members_of_scope(path=path, lines=lines, body=tree.body, prefix="")
+    return _misplaced_members_of_scope(path=path, comments=_comments_by_line(source), body=tree.body, prefix="")
 
 
 def main(*, paths: list[str]) -> int:
