@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier
-_commit: v0.4.53-15-gdc12b508
+_commit: v0.4.53-18-g0f9c7169
 _src_path: gh:LabAutomationAndScreening/copier-base-template.git
 copier_answers_directory: .config
 description: A web app that is hosted within a local intranet. Nuxt frontend, python
