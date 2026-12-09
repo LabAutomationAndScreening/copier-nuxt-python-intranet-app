@@ -1,0 +1,92 @@
+# ============== WARNING ==============================================================================
+# File is managed by copier template: gh:LabAutomationAndScreening/copier-base-template.git
+# See .config/.copier-managed-files.json for details.
+#
+# You are welcome to make changes to this file in your repo if they are custom to your project,
+# but if the change should be shared with other projects, please backport it to the template repo.
+# =====================================================================================================
+import ast
+import re
+import sys
+from pathlib import Path
+
+# a reason must follow as its own comment, holding at least one word
+_SUPPRESSION = re.compile(r"# lint-ignore: helpers-before-tests # (?=\S).*\w")
+_HOW_TO_FIX = (
+    "Move each member listed above the first test case it follows; when it serves only some tests, group it with "
+    "them in a `Test...` class, or move them to a file of their own, rather than moving it far from its users. To "
+    "keep one where it is, add `# lint-ignore: helpers-before-tests # <reason>` at the end of the line reported for it."
+)
+
+
+def _test_case_name(member: ast.stmt) -> str | None:
+    """Return the member's name when pytest collects it as a test case, else None."""
+    if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        if member.name.startswith("test"):
+            return member.name
+        return None
+    if isinstance(member, ast.ClassDef):
+        if member.name.startswith("Test"):
+            return member.name
+        return None
+    return None
+
+
+def _helper_name(member: ast.stmt) -> str | None:
+    """Return the name a helper defines, or None for a statement that defines none, such as an import."""
+    if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return member.name
+    if isinstance(member, ast.Assign):
+        return ast.unparse(member.targets[0])
+    if isinstance(member, ast.AnnAssign):
+        return ast.unparse(member.target)
+    return None
+
+
+def _misplaced_members_of_scope(*, path: str, lines: list[str], body: list[ast.stmt], prefix: str) -> list[str]:
+    problems: list[str] = []
+    first_test_case: str | None = None
+    for member in body:
+        test_case_name = _test_case_name(member)
+        if test_case_name is not None:
+            if first_test_case is None:
+                first_test_case = test_case_name
+            if isinstance(member, ast.ClassDef):
+                problems.extend(
+                    _misplaced_members_of_scope(
+                        path=path, lines=lines, body=member.body, prefix=f"{prefix}{member.name}."
+                    )
+                )
+            continue
+        helper_name = _helper_name(member)
+        if helper_name is None:
+            continue
+        if first_test_case is None:
+            continue
+        if _SUPPRESSION.search(lines[member.lineno - 1]) is not None:
+            continue
+        problems.append(f"{path}:{member.lineno}: {prefix}{helper_name} follows {prefix}{first_test_case}")
+    return problems
+
+
+def _misplaced_members(*, path: str) -> list[str]:
+    source = Path(path).read_text(encoding="utf-8")
+    lines = source.splitlines()
+    tree = ast.parse(source)
+    return _misplaced_members_of_scope(path=path, lines=lines, body=tree.body, prefix="")
+
+
+def main(*, paths: list[str]) -> int:
+    problems: list[str] = []
+    for path in paths:
+        problems.extend(_misplaced_members(path=path))
+    for problem in problems:
+        print(problem, file=sys.stderr)  # noqa: T201 # a hook reports to the person or agent committing on stderr
+    if problems:
+        print(_HOW_TO_FIX, file=sys.stderr)  # noqa: T201 # a hook reports to the person or agent committing on stderr
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(paths=sys.argv[1:]))
