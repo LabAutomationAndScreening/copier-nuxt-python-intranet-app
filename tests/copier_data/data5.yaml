@@ -21,7 +21,7 @@ aws_org_home_region: eu-west-1
 aws_production_account_id: 987654321098
 use_staging_environment: false
 aws_region_for_stack: eu-west-1
-measure_subprocess_coverage: false
+measure_python_subprocess_coverage: false
 
 # Data added based on the specifics of this template
 human_friendly_app_name: Tiny Exe
