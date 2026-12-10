@@ -69,7 +69,7 @@ repos:
         exclude: |
           (?x)^(
               .*/vendor_files/.*|
-              .*tests/.*/__snapshots__/.*|
+              .*tests/.*/__[^/]*snapshots[^/]*__/.*|
               (?:.*/)?generated/.*|
           )$
       - id: end-of-file-fixer
@@ -80,7 +80,7 @@ repos:
               \.github/pull_request_template.md|
               template/\.github/pull_request_template.md|
               (?:.*/)?generated/.*|
-              .*tests/.*/__snapshots__/.*|
+              .*tests/.*/__[^/]*snapshots[^/]*__/.*|
               .devcontainer/devcontainer-lock.json|
               .*\.copier-answers\.yml(\.jinja(-base)?)?|
               .*\.xml|
@@ -116,7 +116,7 @@ repos:
         # TODO: get template YAML and MD files more in line with prettier expectations so we can start using prettier on those too
         exclude: |
           (?x)^(
-              .*/__snapshots__/.*|
+              .*/__[^/]*snapshots[^/]*__/.*|
               .*/vendor_files/.*|
               template/.*|
           )$
@@ -129,7 +129,7 @@ repos:
       - id: xml-formatter
         exclude: |
           (?x)^(
-              .*/__snapshots__/.*|
+              .*/__[^/]*snapshots[^/]*__/.*|
               .*/vendor_files/.*|
               .*\.svg|
               .*\.wxs|  # formatter sorts attributes and joins multi-line ones, making the Windows installer files hard to read
