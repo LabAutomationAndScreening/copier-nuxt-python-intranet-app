@@ -30,6 +30,7 @@ backend_makes_api_calls: false
 backend_source_uses_kiota: false
 backend_deployed_port_number: 5050
 backend_uses_graphql: false
+has_integration_tests: false
 deploy_as_executable: true
 install_helm: false
 use_upx_for_executable: false
