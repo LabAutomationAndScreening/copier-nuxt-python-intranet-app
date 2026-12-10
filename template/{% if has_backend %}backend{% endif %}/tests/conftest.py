@@ -1,4 +1,4 @@
-{% raw %}# ============== WARNING ==============================================================================
+# ============== WARNING ==============================================================================
 # File is managed by copier template: gh:LabAutomationAndScreening/copier-base-template.git
 # See .config/.copier-managed-files.json for details.
 #
@@ -11,5 +11,6 @@ import pytest
 # an assert reached through fixtures.py/helpers.py reports a bare AssertionError with no diff unless its
 # module is registered here, so a new top-level test package needs adding to this list. The subpackages are
 # named individually rather than registering `tests`, which is already imported by the time this conftest runs
-# and would only warn.
-pytest.register_assert_rewrite("tests.unit", "tests.e2e"{% endraw %}{% if has_integration_tests %}{% raw %}, "tests.integration"{% endraw %}{% endif %}{% raw %}){% endraw %}
+# and would only warn. A name with no package behind it is never imported, so the usual suites are all listed
+# whether or not this repo has them.
+pytest.register_assert_rewrite("tests.unit", "tests.integration", "tests.e2e", "tests.windows_service")
