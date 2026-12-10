@@ -85,22 +85,77 @@ package = true
 # inside .): https://github.com/tach-org/tach/issues/967. The tests modules below are unaffected.
 source_roots = ["src", "."]
 exclude = [".venv", "**/__pycache__", "**/*.egg-info", "mutants", "scripts"]
+# the test pyramid, heaviest first: a module may import from its own layer or any below it
+layers = [{% endraw %}{% if install_as_windows_service %}{% raw %}"windows_service", {% endraw %}{% endif %}{% raw %}"e2e", {% endraw %}{% if has_integration_tests %}{% raw %}"integration", {% endraw %}{% endif %}{% raw %}"unit"]
 
 # Never import from a conftest.py (https://docs.pytest.org/en/stable/how-to/writing_plugins.html#conftest-py-local-per-directory-plugins);
 # put shared helpers in a regular module instead. Declaring `tests` as a module is what makes tach check the tests'
 # imports at all; a file outside every module is never checked.
 [[tool.tach.modules]]
 path = "tests"
+layer = "unit"
 cannot_depend_on = ["tests.**.conftest"]
 
-# Makes each conftest.py its own module, so the rule above has something to match. tach puts a file only in its most
-# specific module, so conftests are not part of `tests` and need the rule repeated to block conftest-to-conftest imports.
-# `visibility = []` also rejects any module that lists a conftest in its `depends_on`. It can't stop a module that omits
-# `depends_on`, so any other module declared under `tests` needs the same `cannot_depend_on` line.
+# A suite may import only from its own layer or one below it in the test pyramid, so a lighter suite never inherits a
+# heavier one's dependencies: unit tests need nothing running, integration tests the services the code talks to (such
+# as a database), and E2E tests the whole app running and its generated API client.{% endraw %}{% if install_as_windows_service %}{% raw %} Windows service tests sit above
+# E2E: they install the built executable as a Windows service, and reuse E2E's helpers to start and reach it.{% endraw %}{% endif %}{% raw %}
+# A file in no declared suite, such as a new module or folder directly under tests/, belongs to `tests`, which is in the
+# unit layer because every suite may import it: it must need nothing running, as unit tests do, and it can't pass a
+# heavier suite's code down. tach can't check what code needs to run: it sees imports, not a subprocess call to docker.
+# A module with no layer is exempt from layer rules, so each suite declared under `tests` needs one.
+[[tool.tach.modules]]
+path = "tests.unit"
+layer = "unit"
+cannot_depend_on = ["tests.**.conftest"]{% endraw %}{% if has_integration_tests %}{% raw %}
+
+[[tool.tach.modules]]
+path = "tests.integration"
+layer = "integration"
+cannot_depend_on = ["tests.**.conftest"]{% endraw %}{% endif %}{% raw %}
+
+[[tool.tach.modules]]
+path = "tests.e2e"
+layer = "e2e"
+cannot_depend_on = ["tests.**.conftest"]{% endraw %}{% if install_as_windows_service %}{% raw %}
+
+[[tool.tach.modules]]
+path = "tests.windows_service"
+layer = "windows_service"
+cannot_depend_on = ["tests.**.conftest"]{% endraw %}{% endif %}{% raw %}
+
+# Makes each conftest.py its own module, so the rules above have something to match. tach puts a file only in its most
+# specific module, so conftests are not part of their suite and need the rules repeated to block conftest-to-conftest
+# imports. `visibility = []` also rejects any module that lists a conftest in its `depends_on`. It can't stop a module
+# that omits `depends_on`, so any other module declared under `tests` needs the same `cannot_depend_on` line.
+# Conftests take no layer: tach lets a module import anything in a lower layer without checking either side's
+# `cannot_depend_on` or `visibility`, so a layered conftest could be imported from any suite above it. Each one names
+# the heavier suites instead. `**` also matches no package at all, so each glob covers the suite's top-level conftest.py
+# too, and `tests.**.conftest` is left with only the conftests outside every suite.
 [[tool.tach.modules]]
 path = "tests.**.conftest"
-cannot_depend_on = ["tests.**.conftest"]
+cannot_depend_on = ["tests.**.conftest", "tests.unit", {% endraw %}{% if has_integration_tests %}{% raw %}"tests.integration", {% endraw %}{% endif %}{% raw %}"tests.e2e"{% endraw %}{% if install_as_windows_service %}{% raw %}, "tests.windows_service"{% endraw %}{% endif %}{% raw %}]
 visibility = []
+
+[[tool.tach.modules]]
+path = "tests.unit.**.conftest"
+cannot_depend_on = ["tests.**.conftest", {% endraw %}{% if has_integration_tests %}{% raw %}"tests.integration", {% endraw %}{% endif %}{% raw %}"tests.e2e"{% endraw %}{% if install_as_windows_service %}{% raw %}, "tests.windows_service"{% endraw %}{% endif %}{% raw %}]
+visibility = []{% endraw %}{% if has_integration_tests %}{% raw %}
+
+[[tool.tach.modules]]
+path = "tests.integration.**.conftest"
+cannot_depend_on = ["tests.**.conftest", "tests.e2e"{% endraw %}{% if install_as_windows_service %}{% raw %}, "tests.windows_service"{% endraw %}{% endif %}{% raw %}]
+visibility = []{% endraw %}{% endif %}{% raw %}
+
+[[tool.tach.modules]]
+path = "tests.e2e.**.conftest"
+cannot_depend_on = ["tests.**.conftest"{% endraw %}{% if install_as_windows_service %}{% raw %}, "tests.windows_service"{% endraw %}{% endif %}{% raw %}]
+visibility = []{% endraw %}{% if install_as_windows_service %}{% raw %}
+
+[[tool.tach.modules]]
+path = "tests.windows_service.**.conftest"
+cannot_depend_on = ["tests.**.conftest"]
+visibility = []{% endraw %}{% endif %}{% raw %}
 
 [tool.tach.external]
 # anyio arrives transitively through starlette; logger_config.py imports it only to locate its frames for log suppression.{% endraw %}{% if is_circuit_python_driver %}{% raw %}

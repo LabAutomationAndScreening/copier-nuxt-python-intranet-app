@@ -39,6 +39,7 @@ backend_makes_api_calls: true
 backend_source_uses_kiota: true
 backend_deployed_port_number: 8080
 backend_uses_graphql: true
+has_integration_tests: false
 deploy_as_executable: false
 use_upx_for_executable: false
 install_as_windows_service: false
