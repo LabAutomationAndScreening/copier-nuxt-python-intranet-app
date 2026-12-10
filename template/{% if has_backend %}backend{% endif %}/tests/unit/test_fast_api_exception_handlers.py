@@ -167,6 +167,28 @@ _ROUTER_PREFIX = "/router"
 _NESTED_ROUTER_PREFIX = "/nested"
 
 
+# Arbitrary in every respect: any path and any method work for a route that documents a problem and raises it.
+_DOCUMENTED_PROBLEM_ROUTE = "/widgets"
+_DOCUMENTED_PROBLEM_ROUTE_METHOD = "GET"
+
+
+def _app_with_a_route_raising_a_problem_it_documents(
+    *, status_code: int, description: str, raised_detail: str, examples: Mapping[str, ProblemExample] | None = None
+) -> FastAPI:
+    documented_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+    @documented_app.api_route(
+        _DOCUMENTED_PROBLEM_ROUTE,
+        methods=[_DOCUMENTED_PROBLEM_ROUTE_METHOD],
+        responses=problem_response(status_code, description, instance=_DOCUMENTED_PROBLEM_ROUTE, examples=examples),
+    )
+    def raise_the_documented_problem() -> None:
+        raise HTTPException(status_code=status_code, detail=raised_detail)
+
+    register_exception_handlers(documented_app)
+    return documented_app
+
+
 class TestWhenOpenapiSchemaGenerated:
     def test_Given_a_route_with_parameters__Then_its_422_is_documented_as_validation_problem_details_with_no_example_of_its_own(
         self,
@@ -715,28 +737,6 @@ class TestWhenOpenapiSchemaGenerated:
 
         assert _UNPROCESSABLE_CONTENT in responses
         assert _problem_json_schema(responses[_UNPROCESSABLE_CONTENT]) == _VALIDATION_PROBLEM_DETAILS_SCHEMA
-
-
-# Arbitrary in every respect: any path and any method work for a route that documents a problem and raises it.
-_DOCUMENTED_PROBLEM_ROUTE = "/widgets"
-_DOCUMENTED_PROBLEM_ROUTE_METHOD = "GET"
-
-
-def _app_with_a_route_raising_a_problem_it_documents(
-    *, status_code: int, description: str, raised_detail: str, examples: Mapping[str, ProblemExample] | None = None
-) -> FastAPI:
-    documented_app = _app_with_a_route_leaving_its_422_to_fastapi()
-
-    @documented_app.api_route(
-        _DOCUMENTED_PROBLEM_ROUTE,
-        methods=[_DOCUMENTED_PROBLEM_ROUTE_METHOD],
-        responses=problem_response(status_code, description, instance=_DOCUMENTED_PROBLEM_ROUTE, examples=examples),
-    )
-    def raise_the_documented_problem() -> None:
-        raise HTTPException(status_code=status_code, detail=raised_detail)
-
-    register_exception_handlers(documented_app)
-    return documented_app
 
 
 @pytest.mark.parametrize(
