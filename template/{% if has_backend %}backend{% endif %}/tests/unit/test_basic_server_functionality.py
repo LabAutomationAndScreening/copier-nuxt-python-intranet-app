@@ -13,6 +13,15 @@ from pytest_mock import MockerFixture
 from syrupy.assertion import SnapshotAssertion
 
 
+@pytest.fixture
+def stop_event_on_app_state(mocker: MockerFixture) -> Iterator[threading.Event]:
+    stop_event = threading.Event()
+    server_control = ServerControl(stop_event=stop_event)
+    _ = mocker.patch.object(app.state, "server_control", server_control, create=True)
+    yield stop_event
+    server_control.stop_completed()  # no server is running to do this, so cancel any force-exit timer the route started
+
+
 def test_Given_healthy__When_healthcheck__Then_version_in_response():
     client = TestClient(app)
 
@@ -46,15 +55,6 @@ def test_When_swagger_route_called__Then_rendered():
 
     assert response.status_code == status.HTTP_200_OK
     assert "Swagger UI" in response.text
-
-
-@pytest.fixture
-def stop_event_on_app_state(mocker: MockerFixture) -> Iterator[threading.Event]:
-    stop_event = threading.Event()
-    server_control = ServerControl(stop_event=stop_event)
-    _ = mocker.patch.object(app.state, "server_control", server_control, create=True)
-    yield stop_event
-    server_control.stop_completed()  # no server is running to do this, so cancel any force-exit timer the route started
 
 
 def test_Given_stop_event_on_app_state__When_shutdown_route_called__Then_stop_event_set(
