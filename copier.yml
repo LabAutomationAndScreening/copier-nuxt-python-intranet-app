@@ -162,6 +162,12 @@ backend_uses_graphql:
     default: "{{ not is_circuit_python_driver }}"
     when: "{{ has_backend and not is_circuit_python_driver }}"
 
+has_integration_tests:
+    type: bool
+    help: Does the backend have an integration test suite (backend/tests/integration), for tests that need the services the code talks to, such as a database?
+    default: no
+    when: "{{ has_backend }}"
+
 deploy_as_executable:
     type: bool
     help: Should this application be deployed as a single standalone executable?
