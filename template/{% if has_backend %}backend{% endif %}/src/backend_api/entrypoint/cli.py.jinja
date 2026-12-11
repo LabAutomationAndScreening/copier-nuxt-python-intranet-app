@@ -21,13 +21,13 @@ def entrypoint(argv: Sequence[str], *, stop_event: threading.Event | None = None
 
             return dispatch_grant_rights(argv[1:])
         if len(argv) > 0 and argv[0] == "service":
-            if sys.platform != "win32":  # pragma: no cover — win32 path tested in Windows CI
+            if sys.platform != "win32":  # pragma: no cover # win32 path tested in Windows CI
                 print("Windows service management is only supported on Windows", file=sys.stderr)  # noqa: T201 # intentional user-facing output
                 return 2
             # lazy: win_service.py imports pywin32 + winreg, Windows-only (covered in Windows CI)
-            from . import win_service  # noqa: PLC0415  # pragma: no cover
+            from . import win_service  # noqa: PLC0415  # pragma: no cover # Windows-only module, tested in Windows CI
 
-            return win_service.dispatch_windows_service(argv)  # pragma: no cover{% endraw %}{% endif %}{% raw %}
+            return win_service.dispatch_windows_service(argv)  # pragma: no cover # Windows-only, tested in Windows CI{% endraw %}{% endif %}{% raw %}
         try:
             cli_args = parser.parse_args(argv)
         except argparse.ArgumentError:
