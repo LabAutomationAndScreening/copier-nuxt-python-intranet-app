@@ -1,0 +1,164 @@
+# ============== WARNING ==============================================================================
+# File is managed by copier template: gh:LabAutomationAndScreening/copier-base-template.git
+# See .config/.copier-managed-files.json for details.
+#
+# You are welcome to make changes to this file in your repo if they are custom to your project,
+# but if the change should be shared with other projects, please backport it to the template repo.
+# =====================================================================================================
+import argparse
+import json
+import re
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from http import HTTPStatus
+from pathlib import Path
+
+# Asking for a multi-platform index (OCI or Docker's older manifest list) makes the registry answer with the digest the
+# tag itself points to, not the digest of one platform's image inside it.
+MULTI_PLATFORM_INDEX_MEDIA_TYPES = (
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+)
+
+
+class ImageTagNotFoundError(Exception):
+    def __init__(self, *, image: str, tag: str) -> None:
+        super().__init__(f"{image}:{tag} is not published")
+
+
+class ImageNotFoundError(Exception):
+    def __init__(self, *, image: str) -> None:
+        super().__init__(f"{image} doesn't exist, or isn't public")
+
+
+class UntaggedImageError(Exception):
+    def __init__(self, *, image: str) -> None:
+        super().__init__(f"{image} names no tag, so there is no digest to pin it to")
+
+
+@dataclass(frozen=True)
+class _Registry:
+    api_host: str
+    # The endpoint that issues an anonymous pull token; None for a registry that serves public manifests without one
+    auth_url_template: str | None
+
+
+_DOCKER_HUB = _Registry(
+    api_host="registry-1.docker.io",
+    auth_url_template="https://auth.docker.io/token?service=registry.docker.io&scope=repository:{repository}:pull",
+)
+_REGISTRIES_BY_IMAGE_PREFIX = {
+    "ghcr.io/": _Registry(
+        api_host="ghcr.io", auth_url_template="https://ghcr.io/token?scope=repository:{repository}:pull"
+    ),
+    "mcr.microsoft.com/": _Registry(api_host="mcr.microsoft.com", auth_url_template=None),
+}
+
+
+def _registry_and_repository(image: str) -> tuple[_Registry, str]:
+    for prefix, registry in _REGISTRIES_BY_IMAGE_PREFIX.items():
+        if image.startswith(prefix):
+            return registry, image.removeprefix(prefix)
+    # TODO: support Docker Hub images outside the official library (e.g. bitnami/redis). They get the library/ prefix
+    # too, so the registry refuses them and they fail as ImageNotFoundError, naming an image that does exist. Every
+    # Docker Hub image the templates render so far is an official one.
+    return _DOCKER_HUB, f"library/{image}"
+
+
+def _anonymous_pull_token(*, registry: _Registry, repository: str) -> str | None:
+    if registry.auth_url_template is None:
+        return None
+    token_url = registry.auth_url_template.format(repository=repository)
+    with urllib.request.urlopen(token_url) as token_response:  # noqa: S310 # https URLs on fixed registry hosts
+        token = json.load(token_response)["token"]
+    assert isinstance(token, str), f"{token_url} answered with a token that isn't a string: {token!r}"
+    return token
+
+
+def resolve_index_digest(*, image: str, tag: str) -> str:
+    registry, repository = _registry_and_repository(image)
+    headers: dict[str, str] = {"Accept": ", ".join(MULTI_PLATFORM_INDEX_MEDIA_TYPES)}
+    try:
+        token = _anonymous_pull_token(registry=registry, repository=repository)
+        if token is not None:
+            headers["Authorization"] = f"Bearer {token}"
+        manifest_request = urllib.request.Request(
+            f"https://{registry.api_host}/v2/{repository}/manifests/{tag}", method="HEAD", headers=headers
+        )
+        with urllib.request.urlopen(manifest_request) as manifest_response:  # noqa: S310 # https URLs on fixed registry hosts
+            digest = manifest_response.headers["Docker-Content-Digest"]
+    except urllib.error.HTTPError as error:
+        # Registries answer a repository that doesn't exist the same way as one that isn't public: Docker Hub refuses
+        # the manifest request, ghcr.io refuses the pull token itself.
+        if error.code == HTTPStatus.UNAUTHORIZED:
+            raise ImageNotFoundError(image=image) from error
+        if error.code == HTTPStatus.FORBIDDEN:
+            raise ImageNotFoundError(image=image) from error
+        if error.code == HTTPStatus.NOT_FOUND:
+            raise ImageTagNotFoundError(image=image, tag=tag) from error
+        raise
+    else:
+        assert isinstance(digest, str), f"{registry.api_host} sent no Docker-Content-Digest header for {image}:{tag}"
+        return digest
+
+
+_FROM_LINE = re.compile(r"^FROM (?P<image>[^\s:@]+):(?P<tag>[^\s@]+)(?P<rest>(?: .*)?)$", re.MULTILINE)
+_UNTAGGED_FROM_LINE = re.compile(r"^FROM (?P<image>[^\s:@]+)$", re.MULTILINE)
+_STAGE_NAME = re.compile(r"^FROM \S+ AS (?P<stage>\S+)$", re.MULTILINE)
+
+
+def pin_images_in_dockerfile(*, dockerfile: Path) -> None:
+    def pinned(from_line: re.Match[str]) -> str:
+        image = from_line["image"]
+        tag = from_line["tag"]
+        return f"FROM {image}:{tag}@{resolve_index_digest(image=image, tag=tag)}{from_line['rest']}"
+
+    content = dockerfile.read_text()
+    stage_names = {stage_line["stage"] for stage_line in _STAGE_NAME.finditer(content)}
+    for untagged_from_line in _UNTAGGED_FROM_LINE.finditer(content):
+        if untagged_from_line["image"] in stage_names:
+            continue
+        raise UntaggedImageError(image=untagged_from_line["image"])
+    _ = dockerfile.write_text(_FROM_LINE.sub(pinned, content))
+
+
+def _argument_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Pin container image tags to the multi-platform digests they point to."
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    pin = commands.add_parser(
+        "pin", help="Pin each FROM line's image tag in a Dockerfile that doesn't pin a digest yet."
+    )
+    _ = pin.add_argument("--dockerfile", required=True)
+    _ = pin.add_argument(
+        "--missing-file-ok",
+        action="store_true",
+        help="Succeed without changing anything when the Dockerfile doesn't exist.",
+    )
+    lookup = commands.add_parser(
+        "lookup", help="Print IMAGE:TAG pinned to its digest, for a template's own image references."
+    )
+    _ = lookup.add_argument("reference", metavar="IMAGE:TAG")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = _argument_parser()
+    args = parser.parse_args(argv)
+    if args.command == "lookup":
+        image, tag = args.reference.rsplit(":", 1)
+        print(f"{image}:{tag}@{resolve_index_digest(image=image, tag=tag)}")  # noqa: T201 # the pinned reference is this command's output
+        return
+    dockerfile = Path(args.dockerfile)
+    if not dockerfile.exists():
+        if not args.missing_file_ok:
+            parser.error(f"{dockerfile} not found; pass --missing-file-ok if it may legitimately be absent")
+        print(f"{dockerfile} not found; nothing to pin.")  # noqa: T201 # copier task output must reach the user
+        return
+    pin_images_in_dockerfile(dockerfile=dockerfile)
+
+
+if __name__ == "__main__":
+    main()
