@@ -1,13 +1,13 @@
 # Changes here will be overwritten by Copier
-_commit: v0.4.60-29-g1d1e8091
+_commit: v0.4.60-30-gdb3b60a5
 _src_path: gh:LabAutomationAndScreening/copier-base-template.git
 copier_answers_directory: .config
 description: A web app that is hosted within a local intranet. Nuxt frontend, python
     backend, docker-compose
 install_claude_cli: true
 python_ci_versions:
-- 3.12.7
-- 3.13.9
+- 3.12.16
+- 3.13.18
 python_version: 3.12.7
 repo_name: copier-nuxt-python-intranet-app
 repo_org_name: LabAutomationAndScreening
