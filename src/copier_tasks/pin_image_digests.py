@@ -103,18 +103,18 @@ def resolve_index_digest(*, image: str, tag: str) -> str:
         return digest
 
 
-# A FROM line may carry flags such as --platform=linux/amd64 before its image. Dockerfile keywords are
-# case-insensitive, so FROM and AS match in any case, and pinning keeps the line's own spelling.
+# A FROM line may be indented and may carry flags such as --platform=linux/amd64 before its image. Dockerfile keywords
+# are case-insensitive, so FROM and AS match in any case, and pinning keeps the line's own indentation and spelling.
 _FROM_LINE = re.compile(
-    r"^(?P<keyword>FROM)(?P<flags>(?: --\S+)*) (?P<image>(?!--)[^\s:@]+):(?P<tag>[^\s@]+)(?P<rest>(?: .*)?)$",
+    r"^(?P<indentation>[ \t]*)(?P<keyword>FROM)(?P<flags>(?: --\S+)*) (?P<image>(?!--)[^\s:@]+):(?P<tag>[^\s@]+)(?P<rest>(?: .*)?)$",
     re.MULTILINE | re.IGNORECASE,
 )
 _UNTAGGED_FROM_LINE = re.compile(
-    r"^FROM(?: --\S+)* (?P<image>(?!--)[^\s:@]+)(?: AS \S+)?$", re.MULTILINE | re.IGNORECASE
+    r"^[ \t]*FROM(?: --\S+)* (?P<image>(?!--)[^\s:@]+)(?: AS \S+)?$", re.MULTILINE | re.IGNORECASE
 )
 # Docker's reserved name for an empty base image, which no registry serves, so it has no digest
 _EMPTY_BASE_IMAGE = "scratch"
-_STAGE_NAME = re.compile(r"^FROM(?: --\S+)* \S+ AS (?P<stage>\S+)$", re.MULTILINE | re.IGNORECASE)
+_STAGE_NAME = re.compile(r"^[ \t]*FROM(?: --\S+)* \S+ AS (?P<stage>\S+)$", re.MULTILINE | re.IGNORECASE)
 
 
 def pin_images_in_dockerfile(*, dockerfile: Path) -> None:
@@ -122,21 +122,25 @@ def pin_images_in_dockerfile(*, dockerfile: Path) -> None:
         image = from_line["image"]
         tag = from_line["tag"]
         digest = resolve_index_digest(image=image, tag=tag)
-        return f"{from_line['keyword']}{from_line['flags']} {image}:{tag}@{digest}{from_line['rest']}"
+        return f"{from_line['indentation']}{from_line['keyword']}{from_line['flags']} {image}:{tag}@{digest}{from_line['rest']}"
 
     content = dockerfile.read_text()
-    # A stage name counts only on the FROM lines after the one declaring it, as Docker resolves it
+    # TODO: skip heredoc bodies (such as COPY <<EOF ... EOF). A FROM line inside one is data, not an instruction, but the
+    # check below and the pinning substitution both treat it as one, so it can raise UntaggedImageError or rewrite the
+    # heredoc's text. None of the templates' Dockerfiles use heredocs yet.
+    # A stage name counts only on the FROM lines after the one declaring it, and in any case (BuildKit lowercases both
+    # the declared name and the reference), as Docker resolves it
     earlier_stage_names: set[str] = set()
     for line in content.splitlines():
         untagged_from_line = _UNTAGGED_FROM_LINE.fullmatch(line)
         if untagged_from_line is not None:
             image = untagged_from_line["image"]
             if image != _EMPTY_BASE_IMAGE:
-                if image not in earlier_stage_names:
+                if image.lower() not in earlier_stage_names:
                     raise UntaggedImageError(image=image)
         stage_line = _STAGE_NAME.fullmatch(line)
         if stage_line is not None:
-            earlier_stage_names.add(stage_line["stage"])
+            earlier_stage_names.add(stage_line["stage"].lower())
     _ = dockerfile.write_text(_FROM_LINE.sub(pinned, content))
 
 
