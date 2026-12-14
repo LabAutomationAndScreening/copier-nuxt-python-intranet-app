@@ -10,6 +10,7 @@ import json
 import re
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
@@ -103,18 +104,52 @@ def resolve_index_digest(*, image: str, tag: str) -> str:
         return digest
 
 
-# A FROM line may be indented and may carry flags such as --platform=linux/amd64 before its image. Dockerfile keywords
-# are case-insensitive, so FROM and AS match in any case, and pinning keeps the line's own indentation and spelling.
+# A FROM line may be indented, may separate its tokens by any run of spaces and tabs, and may carry flags such as
+# --platform=linux/amd64 before its image. Dockerfile keywords are case-insensitive, so FROM and AS match in any case.
+# Pinning keeps the line's own indentation, separators and spelling.
 _FROM_LINE = re.compile(
-    r"^(?P<indentation>[ \t]*)(?P<keyword>FROM)(?P<flags>(?: --\S+)*) (?P<image>(?!--)[^\s:@]+):(?P<tag>[^\s@]+)(?P<rest>(?: .*)?)$",
+    r"^(?P<indentation>[ \t]*)(?P<keyword>FROM)(?P<flags>(?:[ \t]+--\S+)*)(?P<separator>[ \t]+)"
+    r"(?P<image>(?!--)[^\s:@]+):(?P<tag>[^\s@]+)(?P<rest>(?:[ \t].*)?)$",
     re.MULTILINE | re.IGNORECASE,
 )
 _UNTAGGED_FROM_LINE = re.compile(
-    r"^[ \t]*FROM(?: --\S+)* (?P<image>(?!--)[^\s:@]+)(?: AS \S+)?$", re.MULTILINE | re.IGNORECASE
+    r"^[ \t]*FROM(?:[ \t]+--\S+)*[ \t]+(?P<image>(?!--)[^\s:@]+)(?:[ \t]+AS[ \t]+\S+)?$", re.MULTILINE | re.IGNORECASE
 )
 # Docker's reserved name for an empty base image, which no registry serves, so it has no digest
 _EMPTY_BASE_IMAGE = "scratch"
-_STAGE_NAME = re.compile(r"^[ \t]*FROM(?: --\S+)* \S+ AS (?P<stage>\S+)$", re.MULTILINE | re.IGNORECASE)
+_STAGE_NAME = re.compile(
+    r"^[ \t]*FROM(?:[ \t]+--\S+)*[ \t]+\S+[ \t]+AS[ \t]+(?P<stage>\S+)$", re.MULTILINE | re.IGNORECASE
+)
+
+
+# A heredoc opens with <<DELIMITER, <<"DELIMITER" or <<'DELIMITER' (<<- strips leading tabs from the lines before
+# comparing them with the delimiter), and its body runs until a line that is the delimiter alone.
+_HEREDOC_OPENING = re.compile(r"<<(?P<strip_tabs>-?)(?P<quote>[\"']?)(?P<delimiter>[A-Za-z_][A-Za-z0-9_]*)(?P=quote)")
+# Only RUN, COPY and ADD take heredocs, so an opening anywhere else (a comment, a LABEL's value) is plain text. A
+# <<WORD inside a quoted shell string on one of these lines is still read as an opening; telling it apart would mean
+# parsing shell quoting.
+_INSTRUCTION_TAKING_HEREDOCS = re.compile(r"^[ \t]*(?:RUN|COPY|ADD)[ \t]", re.IGNORECASE)
+
+
+def _instruction_lines(lines: list[str]) -> Iterator[tuple[int, str]]:
+    """Yield the index and text (without its line ending) of each line outside heredoc bodies.
+
+    A heredoc's body is data handed to its instruction, such as a file COPY writes, so a line in it that reads like a
+    FROM instruction must be neither checked nor pinned. A line opening several heredocs opens their bodies in order.
+    """
+    open_heredocs: list[re.Match[str]] = []
+    for index, line in enumerate(lines):
+        text = line.rstrip("\r\n")
+        if len(open_heredocs) > 0:
+            candidate_closing = text
+            if open_heredocs[0]["strip_tabs"] == "-":
+                candidate_closing = text.lstrip("\t")
+            if candidate_closing == open_heredocs[0]["delimiter"]:
+                _ = open_heredocs.pop(0)
+            continue
+        yield index, text
+        if _INSTRUCTION_TAKING_HEREDOCS.match(text) is not None:
+            open_heredocs.extend(_HEREDOC_OPENING.finditer(text))
 
 
 def pin_images_in_dockerfile(*, dockerfile: Path) -> None:
@@ -122,16 +157,17 @@ def pin_images_in_dockerfile(*, dockerfile: Path) -> None:
         image = from_line["image"]
         tag = from_line["tag"]
         digest = resolve_index_digest(image=image, tag=tag)
-        return f"{from_line['indentation']}{from_line['keyword']}{from_line['flags']} {image}:{tag}@{digest}{from_line['rest']}"
+        return (
+            f"{from_line['indentation']}{from_line['keyword']}{from_line['flags']}{from_line['separator']}"
+            f"{image}:{tag}@{digest}{from_line['rest']}"
+        )
 
-    content = dockerfile.read_text()
-    # TODO: skip heredoc bodies (such as COPY <<EOF ... EOF). A FROM line inside one is data, not an instruction, but the
-    # check below and the pinning substitution both treat it as one, so it can raise UntaggedImageError or rewrite the
-    # heredoc's text. None of the templates' Dockerfiles use heredocs yet.
+    lines = dockerfile.read_text().splitlines(keepends=True)
+    instruction_lines = list(_instruction_lines(lines))
     # A stage name counts only on the FROM lines after the one declaring it, and in any case (BuildKit lowercases both
     # the declared name and the reference), as Docker resolves it
     earlier_stage_names: set[str] = set()
-    for line in content.splitlines():
+    for _, line in instruction_lines:
         untagged_from_line = _UNTAGGED_FROM_LINE.fullmatch(line)
         if untagged_from_line is not None:
             image = untagged_from_line["image"]
@@ -141,7 +177,11 @@ def pin_images_in_dockerfile(*, dockerfile: Path) -> None:
         stage_line = _STAGE_NAME.fullmatch(line)
         if stage_line is not None:
             earlier_stage_names.add(stage_line["stage"].lower())
-    _ = dockerfile.write_text(_FROM_LINE.sub(pinned, content))
+    for index, line in instruction_lines:
+        from_line = _FROM_LINE.fullmatch(line)
+        if from_line is not None:
+            lines[index] = pinned(from_line) + lines[index][len(line) :]
+    _ = dockerfile.write_text("".join(lines))
 
 
 def _argument_parser() -> argparse.ArgumentParser:
