@@ -103,23 +103,35 @@ def resolve_index_digest(*, image: str, tag: str) -> str:
         return digest
 
 
-_FROM_LINE = re.compile(r"^FROM (?P<image>[^\s:@]+):(?P<tag>[^\s@]+)(?P<rest>(?: .*)?)$", re.MULTILINE)
-_UNTAGGED_FROM_LINE = re.compile(r"^FROM (?P<image>[^\s:@]+)$", re.MULTILINE)
-_STAGE_NAME = re.compile(r"^FROM \S+ AS (?P<stage>\S+)$", re.MULTILINE)
+# A FROM line may carry flags such as --platform=linux/amd64 before its image.
+_FROM_LINE = re.compile(
+    r"^FROM(?P<flags>(?: --\S+)*) (?P<image>(?!--)[^\s:@]+):(?P<tag>[^\s@]+)(?P<rest>(?: .*)?)$", re.MULTILINE
+)
+_UNTAGGED_FROM_LINE = re.compile(r"^FROM(?: --\S+)* (?P<image>(?!--)[^\s:@]+)(?: AS \S+)?$", re.MULTILINE)
+# Docker's reserved name for an empty base image, which no registry serves, so it has no digest
+_EMPTY_BASE_IMAGE = "scratch"
+_STAGE_NAME = re.compile(r"^FROM(?: --\S+)* \S+ AS (?P<stage>\S+)$", re.MULTILINE)
 
 
 def pin_images_in_dockerfile(*, dockerfile: Path) -> None:
     def pinned(from_line: re.Match[str]) -> str:
         image = from_line["image"]
         tag = from_line["tag"]
-        return f"FROM {image}:{tag}@{resolve_index_digest(image=image, tag=tag)}{from_line['rest']}"
+        return f"FROM{from_line['flags']} {image}:{tag}@{resolve_index_digest(image=image, tag=tag)}{from_line['rest']}"
 
     content = dockerfile.read_text()
-    stage_names = {stage_line["stage"] for stage_line in _STAGE_NAME.finditer(content)}
-    for untagged_from_line in _UNTAGGED_FROM_LINE.finditer(content):
-        if untagged_from_line["image"] in stage_names:
-            continue
-        raise UntaggedImageError(image=untagged_from_line["image"])
+    # A stage name counts only on the FROM lines after the one declaring it, as Docker resolves it
+    earlier_stage_names: set[str] = set()
+    for line in content.splitlines():
+        untagged_from_line = _UNTAGGED_FROM_LINE.fullmatch(line)
+        if untagged_from_line is not None:
+            image = untagged_from_line["image"]
+            if image != _EMPTY_BASE_IMAGE:
+                if image not in earlier_stage_names:
+                    raise UntaggedImageError(image=image)
+        stage_line = _STAGE_NAME.fullmatch(line)
+        if stage_line is not None:
+            earlier_stage_names.add(stage_line["stage"])
     _ = dockerfile.write_text(_FROM_LINE.sub(pinned, content))
 
 
