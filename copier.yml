@@ -94,7 +94,7 @@ measure_python_subprocess_coverage:
 python_version:
     type: str
     help: What version of Python is used for development?
-    default: "3.12.7"
+    default: "3.12.16"
 
 python_package_registry:
     type: str
