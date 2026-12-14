@@ -543,6 +543,18 @@ _tasks:
             echo ".coveragerc not found in repo root config"
         fi
     when: "{{ has_backend }}"
+  # Pin the images whose tags come from answers (python, node) to the digests those tags point to now; the template's
+  # own images (nginx, uv) carry their digests from extensions/context.py. The conditions mirror the Dockerfiles' file
+  # names. Dependabot refreshes the digests after that.
+  # copier update runs these tasks in its render of the old template version as well as in the project, each resolving
+  # live, so a project keeps its digest across updates. When an update changes python_version or node_version and the
+  # old tag was rebuilt since the project's last pin, the FROM line gets a .rej whose only repo edit is the old digest:
+  # resolve it to the template's side. If those rejects become a burden, make pin_image_digests.py reuse the digest the
+  # project's git HEAD already has for the same image:tag before asking the registry.
+  - command: python3 '{{ _copier_conf.src_path }}/src/copier_tasks/pin_image_digests.py' pin --dockerfile backend/Dockerfile
+    when: "{{ has_backend and not deploy_as_executable }}"
+  - command: python3 '{{ _copier_conf.src_path }}/src/copier_tasks/pin_image_digests.py' pin --dockerfile frontend/Dockerfile
+    when: "{{ not deploy_as_executable }}"
   - command: |
         python3 '{{ _copier_conf.src_path }}/src/copier_tasks/copier_provenance.py' \
             '{{ _copier_conf.src_path }}/template' \
