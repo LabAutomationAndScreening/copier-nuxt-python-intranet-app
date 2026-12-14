@@ -63,4 +63,23 @@ updates:
       dev-dependencies:
         dependency-type: "development"
         update-types:
-          - "minor"{% endraw %}
+          - "minor"{% endraw %}{% if not deploy_as_executable %}{% raw %}
+  # The python and node tags come from copier answers, so a version change goes through copier update; only refresh the
+  # digests a copier task pinned them to. The template owns the nginx and uv tags and digests.
+  - package-ecosystem: "docker"
+    directories:{% endraw %}{% if has_backend %}{% raw %}
+      - "/backend"{% endraw %}{% endif %}{% raw %}
+      - "/frontend"
+    schedule:
+      interval: weekly
+      day: "monday"
+      time: "16:00"
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+      - dependency-name: "nginx"
+      - dependency-name: "ghcr.io/astral-sh/uv"{% endraw %}{% endif %}
