@@ -326,7 +326,8 @@ in the background, with one `--settled <head>` per head already settled, waived 
 a review the reviewer can't give yet (6.2), and one `--read-reply <id>` per `to_read` reply you
 have already read that needs no answer. It waits while any review is running or can still start
 on a new head, and stops at the first PR that needs you (`needs_action`) or once every PR is
-quiet (`all_quiet`).
+quiet (`all_quiet`). It doesn't stop for a thread open at a `--settled` head, but lists those
+(`open_threads`): work any you haven't seen as `flagged`.
 Work that PR as below, then start it again.
 
 Replies to your replies come whatever the reviews are doing: a reviewer answers a thread while
@@ -400,7 +401,8 @@ For each repo:
      When it reports, run `ci` on the `head` it pushed. The reply is what lets the reviewer
      accept or resolve the finding; an unanswered thread stays flagged. Findings a reviewer
      left in its review's body come as `pulls/reviews` entries, one per review. When it pushed
-     nothing, the head is settled.
+     nothing, run `ai-review` again and act on its new verdict: what was open can have come from a
+     review of an older commit, so having answered it doesn't show that this head was reviewed.
    - `check_completed`: the reviewer's check run on the head finished and nothing is open, but that
      alone is not a pass. Read the run's `conclusion`, `title` and `summary` (`check_run` in
      `reviewers`) and `newer_texts`, what the reviewer wrote since the head commit. With the
