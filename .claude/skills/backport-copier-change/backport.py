@@ -1217,7 +1217,11 @@ def _wait_for_ai_review(*, repo: str, pr: str, grace_seconds: float, timeout: fl
 
 
 def _head_unreviewed(report: dict[str, Any]) -> bool:
-    """Return whether the reviewer is done with the head, or never started on it, without having reviewed it."""
+    """Return whether the reviewer is done with the head, or never started on it, without having reviewed it.
+
+    A `check_completed` whose check run succeeded is a reviewed head: the review left a body, since marked read. With
+    any other conclusion (a rate limit, a pause) the check run finished without a review.
+    """
     if report["verdict"] == "no_review_of_head":
         return True
     if report["verdict"] != "check_completed":
@@ -1436,11 +1440,19 @@ def cmd_review_watch(a: argparse.Namespace) -> dict[str, Any]:
     report: dict[str, dict[str, Any]] = {}
 
     def probe() -> dict[str, Any] | None:
+        failed_look: TransientError | None = None
         for pr in watched:
-            report[pr.repo] = _look_at_pr(watched=pr, settled=settled, read_replies=read_replies)
+            try:
+                report[pr.repo] = _look_at_pr(watched=pr, settled=settled, read_replies=read_replies)
+            except TransientError as e:
+                report[pr.repo] = {"pr": pr.pr, "state": "unavailable", "error": str(e)}
+                failed_look = e
         states = [entry["state"] for entry in report.values()]
         if "needs_action" in states:
             return {"outcome": "needs_action", "prs": report, "no_pr": no_pr}
+        if failed_look is not None:
+            # only now, so that one PR's failed look doesn't hold back what another PR needs
+            raise failed_look
         if "waiting" in states:
             return None
         return {"outcome": "all_quiet", "prs": report, "no_pr": no_pr}
@@ -1472,7 +1484,6 @@ def _check_state(check: dict[str, Any]) -> str:
 
 
 def _reviewer_check_runs(*, repo: str, head: str) -> dict[str, dict[str, Any]]:
-    """Return each AI reviewer's check run on the commit, by reviewer, recognized by its app as the task does."""
     pages = _gh_json("api", "--paginate", "--slurp", f"repos/{repo}/commits/{head}/check-runs")
     names_by_slug = {reviewer.APP_SLUG: reviewer.NAME for reviewer in REVIEWERS}
     return {
