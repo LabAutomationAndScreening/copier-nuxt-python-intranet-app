@@ -435,7 +435,7 @@ def map_line_between(*, path: str, line: int, from_commit: str, to_commit: str) 
     return map_line(hunks=parse_hunks(diff), line=line)
 
 
-def git(*args: str) -> subprocess.CompletedProcess[str]:
+def git(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 — git is the only executable, and every value is passed as a separate argument
         ["git", "-c", "core.quotepath=false", *args],  # noqa: S607 — git is expected on PATH
         capture_output=True,
@@ -443,6 +443,7 @@ def git(*args: str) -> subprocess.CompletedProcess[str]:
         encoding="utf-8",
         check=False,
         timeout=GH_TIMEOUT_SECONDS,
+        env=env,
     )
 
 
@@ -462,6 +463,28 @@ class NotACommitError(ValueError):
         super().__init__(f"{sha!r} is not a commit SHA")
 
 
+def _fetch_commit(sha: str) -> None:
+    """Fetch a commit from origin, preferring the login `gh auth login` stored over the environment's tokens.
+
+    gh is git's credential helper and answers with GH_TOKEN or GITHUB_TOKEN when one is set, and the one a codespace
+    injects can't read another private repository (see `gh_run`). git doesn't say whether a fetch failed for lack of a
+    login, so any failure is tried again with the tokens, and when both fail the error gives both reasons.
+    """
+    fetch = ("fetch", "--quiet", "origin", sha)
+    if not _tokens_in_env():
+        _ = git_output(*fetch)
+        return
+    with_stored_login = git(*fetch, env=_without_tokens())
+    if with_stored_login.returncode == 0:
+        return
+    with_tokens = git(*fetch)
+    if with_tokens.returncode != 0:
+        raise RuntimeError(
+            f"git {' '.join(fetch)} failed with the stored login: {with_stored_login.stderr.strip()}\n"
+            f"and with the environment's token: {with_tokens.stderr.strip()}"
+        )
+
+
 def ensure_commit(sha: str) -> str:
     """Return the full SHA of a commit, fetching it from origin when it isn't available locally.
 
@@ -471,7 +494,7 @@ def ensure_commit(sha: str) -> str:
     if _COMMIT_SHA_RE.fullmatch(sha) is None:
         raise NotACommitError(sha=sha)
     if git("cat-file", "-e", f"{sha}^{{commit}}").returncode != 0:
-        _ = git_output("fetch", "--quiet", "origin", sha)
+        _fetch_commit(sha)
     return git_output("rev-parse", f"{sha}^{{commit}}").strip()
 
 
@@ -574,18 +597,33 @@ def add_repo_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
+# git obeys these over the current directory when it looks for the repository, its index and its objects. `git rev-parse
+# --local-env-vars` lists GIT_CONFIG_* too, left out here because those can carry the credential settings a fetch needs.
+_GIT_REPOSITORY_VARIABLES = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+)
+
+
 def enter_checkout(checkout: Path | None) -> None:
     """Make `checkout` the current directory, so git, gh and the origin remote all act on the repo checked out there.
 
     A caller such as the backport-copier-change skill works on a PR in another repo, cloned under its scratchpad. The
     scripts still run from the originating repo, since that clone may carry an older copy of them, or none. Child
-    processes inherit the new directory, so the scripts a script runs act on the checkout too.
+    processes inherit the new directory, so the scripts a script runs act on the checkout too. Variables that point git
+    at another repository, such as the GIT_DIR git sets for its hooks, are dropped, since they would win over it.
     """
     if checkout is None:
         return
     if not checkout.is_dir():
         _ = sys.stderr.write(f"--checkout {checkout} is not a directory\n")
         sys.exit(1)
+    for name in _GIT_REPOSITORY_VARIABLES:
+        _ = os.environ.pop(name, None)
     os.chdir(checkout)
 
 
