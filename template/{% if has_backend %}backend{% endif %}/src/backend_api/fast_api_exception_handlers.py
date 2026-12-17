@@ -125,8 +125,6 @@ class ValidationIssue(CamelCaseModel):
         description="A machine-readable reason for the issue, from Pydantic's error types; more may be added.",
         examples=[_EXAMPLE_ISSUE_CODE],
     )
-    # MISSING documents these fields as strings that are either present or absent, and leaves an absent one out of the
-    # response rather than sending null.
     pointer: str | MISSING = Field(
         default=MISSING,
         description=(
