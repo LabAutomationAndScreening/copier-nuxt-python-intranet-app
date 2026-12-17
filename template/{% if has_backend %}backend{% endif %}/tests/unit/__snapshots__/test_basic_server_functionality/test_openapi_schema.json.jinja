@@ -396,7 +396,6 @@
             "type": "string"
           },
           "pointer": {
-            "default": null,
             "description": "Where the invalid value is in the JSON request body, as a JSON Pointer (RFC 6901) in URI fragment form; `#` is the whole body. Present only for an issue in the body.",
             "examples": [
               "#/items/2"
@@ -405,7 +404,6 @@
             "type": "string"
           },
           "parameter": {
-            "default": null,
             "description": "The name of the invalid query, path, header or cookie parameter. Present only with `in`.",
             "examples": [
               "prependV"
@@ -415,7 +413,6 @@
           },
           "in": {
             "$ref": "#/components/schemas/ParameterLocation",
-            "default": null,
             "description": "Where the invalid parameter is sent, spelled as OpenAPI's parameter `in`. Present only with `parameter`.",
             "examples": [
               "query"

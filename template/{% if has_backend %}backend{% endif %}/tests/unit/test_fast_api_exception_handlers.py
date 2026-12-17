@@ -37,6 +37,7 @@ from fastapi import status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.testclient import TestClient
+from pydantic import MISSING
 from pydantic import AfterValidator
 from pydantic import ConfigDict
 from pydantic import Field
@@ -806,7 +807,7 @@ def test_Given_the_validation_problem_details_schema_example__When_its_request_i
     (documented_example,) = app.openapi()["components"]["schemas"][ValidationProblemDetails.__name__]["examples"]
     documented = ValidationProblemDetails.model_validate(documented_example)
     (documented_issue,) = documented.errors
-    assert documented_issue.parameter is not None
+    assert documented_issue.parameter is not MISSING
     assert documented_issue.location == ParameterLocation.QUERY
     client = TestClient(app, raise_server_exceptions=False)
 
@@ -836,8 +837,8 @@ class TestGivenARouteTakingAJsonBody:
         assert len(problem.errors) == 1
         issue = problem.errors[0]
         assert issue.pointer == f"#/{wire_name}"
-        assert issue.parameter is None
-        assert issue.location is None
+        assert issue.parameter is MISSING
+        assert issue.location is MISSING
         assert issue.code == "int_parsing"
         assert problem.detail == f"{wire_name}: {issue.detail}"
 
@@ -910,8 +911,8 @@ class TestGivenARouteTakingAJsonBody:
         assert len(problem.errors) == 1
         issue = problem.errors[0]
         assert issue.pointer == WHOLE_BODY_POINTER
-        assert issue.parameter is None
-        assert issue.location is None
+        assert issue.parameter is MISSING
+        assert issue.location is MISSING
         assert issue.code == "missing"
         assert problem.detail == f"{WHOLE_BODY_LOCATION_LABEL}: {issue.detail}"
 

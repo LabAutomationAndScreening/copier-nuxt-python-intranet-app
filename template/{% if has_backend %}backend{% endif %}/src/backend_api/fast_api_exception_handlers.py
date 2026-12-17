@@ -26,13 +26,13 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from fastapi.routing import RouteContext
 from fastapi.routing import iter_route_contexts
+from pydantic import MISSING
 from pydantic import BaseModel
 from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import JsonValue
 from pydantic.fields import FieldInfo
 from pydantic.json_schema import JsonDict
-from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import ErrorDetails
 from starlette.convertors import StringConvertor
 from starlette.exceptions import HTTPException
@@ -125,26 +125,23 @@ class ValidationIssue(CamelCaseModel):
         description="A machine-readable reason for the issue, from Pydantic's error types; more may be added.",
         examples=[_EXAMPLE_ISSUE_CODE],
     )
-    # SkipJsonSchema keeps None out of the schema, which documents these fields as strings that are either present or
-    # absent; exclude_if makes the response match it by leaving an absent one out rather than sending null.
-    pointer: str | SkipJsonSchema[None] = Field(
-        default=None,
-        exclude_if=lambda value: value is None,
+    # MISSING documents these fields as strings that are either present or absent, and leaves an absent one out of the
+    # response rather than sending null.
+    pointer: str | MISSING = Field(
+        default=MISSING,
         description=(
             "Where the invalid value is in the JSON request body, as a JSON Pointer (RFC 6901) in URI fragment form; "
             "`#` is the whole body. Present only for an issue in the body."
         ),
         examples=["#/items/2"],
     )
-    parameter: str | SkipJsonSchema[None] = Field(
-        default=None,
-        exclude_if=lambda value: value is None,
+    parameter: str | MISSING = Field(
+        default=MISSING,
         description="The name of the invalid query, path, header or cookie parameter. Present only with `in`.",
         examples=[_EXAMPLE_ISSUE_PARAMETER],
     )
-    location: ParameterLocation | SkipJsonSchema[None] = Field(
-        default=None,
-        exclude_if=lambda value: value is None,
+    location: ParameterLocation | MISSING = Field(
+        default=MISSING,
         alias="in",
         description="Where the invalid parameter is sent, spelled as OpenAPI's parameter `in`. Present only with `parameter`.",
         examples=[_EXAMPLE_ISSUE_LOCATION],
@@ -342,7 +339,7 @@ def _validation_summary(issues: list[ValidationIssue]) -> str:
     parameter by its name.
     """
     first_issue = issues[0]
-    if first_issue.pointer is None:
+    if first_issue.pointer is MISSING:
         first_location = first_issue.parameter
     elif first_issue.pointer == WHOLE_BODY_POINTER:
         first_location = WHOLE_BODY_LOCATION_LABEL
