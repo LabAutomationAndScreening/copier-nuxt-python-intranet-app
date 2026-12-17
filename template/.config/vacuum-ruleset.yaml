@@ -450,7 +450,7 @@ rules:
   # https://opensource.zalando.com/restful-api-guidelines/#123): the rule is about meaning, which lint can't
   # see, so this checks the shape that lets absent and null differ: a property both optional and nullable.
   # Each property is either required and nullable (always sent, may be null) or optional and never null
-  # (in Pydantic, `X | SkipJsonSchema[None] = None`). Uses .config/vacuum-functions/optionalNullable.js.
+  # (in Pydantic, `X | MISSING = MISSING`). Uses .config/vacuum-functions/optionalNullable.js.
   no-optional-nullable:
     description: A property must not be both optional and nullable.
     given: $.components.schemas[*]

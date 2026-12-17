@@ -4,7 +4,7 @@
 // can't see. This checks the shape that makes the two distinguishable: a property that is both optional (not
 // in `required`) and nullable can arrive absent or as null, so a reader can't tell whether they mean the
 // same thing. Every property must instead pick one: required and nullable (always sent, may be null), or
-// optional and non-nullable (may be left out, never null; in Pydantic, `X | SkipJsonSchema[None] = None`).
+// optional and non-nullable (may be left out, never null; in Pydantic, `X | MISSING = MISSING`).
 //
 // `given: $.components.schemas[*]` passes one (resolved) model schema at a time; only its own properties are
 // checked, since a referenced model is checked as its own component.
