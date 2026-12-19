@@ -392,19 +392,19 @@ class ExceptionHandler:
             occurrence=occurrence,
             exc_type=exc.__class__.__name__,
         )
-        return self._json_response(listing_its_validation_issues(problem))
+        return self._json_response(listing_its_validation_issues(problem), headers=exc.headers)
 
     def register(self):
         self._app.add_exception_handler(HTTPException, self.handle_http_exception)
         self._app.add_exception_handler(RequestValidationError, self.handle_validation_exception)
         self._app.add_exception_handler(Exception, self.handle_unhandled_exception)
 
-    def _json_response(self, problem: ProblemDetails) -> JSONResponse:
+    def _json_response(self, problem: ProblemDetails, *, headers: Mapping[str, str] | None = None) -> JSONResponse:
         return JSONResponse(
             status_code=problem.status,
             content=problem.model_dump(by_alias=True, mode="json"),
             media_type=PROBLEM_JSON_MEDIA_TYPE,
-            headers=self._cors_headers,
+            headers={**self._cors_headers, **(headers or {})},
         )
 
     def handle_validation_exception(self, request: Request, exc: Exception) -> JSONResponse:

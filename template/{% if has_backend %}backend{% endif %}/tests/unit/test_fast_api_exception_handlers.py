@@ -999,6 +999,7 @@ class TestExceptionHandlers:
         assert response.headers["Content-Type"] == "application/problem+json"
         assert "Access-Control-Allow-Origin" in response.headers
         assert "Access-Control-Allow-Credentials" in response.headers
+        assert _ARBITRARY_ROUTE_METHOD in response.headers["Allow"]
         assert problem.type == "about:blank"
         assert problem.title == HTTPStatus(status.HTTP_405_METHOD_NOT_ALLOWED).phrase
         assert problem.status == status.HTTP_405_METHOD_NOT_ALLOWED
@@ -1009,6 +1010,23 @@ class TestExceptionHandlers:
         assert expected_uuid in log_message
         assert _METHOD_THE_ARBITRARY_ROUTE_DOES_NOT_ANSWER in log_message
         assert _ARBITRARY_ROUTE in log_message
+
+    def test_Given_route_raises_http_exception_with_headers__Then_the_response_keeps_them_and_the_cors_headers(self):
+        _make_the_arbitrary_route_raise(
+            self.mocker,
+            HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too Many Requests",
+                headers={"Retry-After": "30"},
+            ),
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert response.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+        assert response.headers["Retry-After"] == "30"
+        assert "Access-Control-Allow-Origin" in response.headers
+        assert "Access-Control-Allow-Credentials" in response.headers
 
     def test_Given_route_raises_http_exception_with_a_non_string_detail__Then_detail_is_json_encoded(self):
         expected_status_code = random_error_status_code_http_status_names()
