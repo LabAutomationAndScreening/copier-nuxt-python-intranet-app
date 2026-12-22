@@ -193,6 +193,12 @@ def _short(msg: str, max_len: int = 2000) -> str:
     return msg if len(msg) <= max_len else msg[:max_len] + "...(truncated)"
 
 
+def _short_single_line(msg: str) -> str:
+    return _short(
+        "".join(char if char.isprintable() else char.encode("unicode_escape").decode("ascii") for char in msg)
+    )
+
+
 @dataclass(frozen=True, kw_only=True)
 class _Occurrence:
     trace_id: str
@@ -374,10 +380,6 @@ class ExceptionHandler:
     def handle_http_exception(self, request: Request, exc: Exception) -> JSONResponse:
         assert isinstance(exc, HTTPException), f"Expected HTTPException, got {type(exc)}"
         occurrence = _occurrence_of(request)
-        logger.warning(
-            f"{exc.__class__.__name__} on {request.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]",
-            exc_info=exc,
-        )
         # starlette annotates HTTPException.detail as str, but FastAPI's subclass widens it to Any, so a route
         # can raise one carrying a dict or list. RFC 9457 requires detail to be a string, and json.dumps keeps
         # such a payload readable as JSON rather than rendering it as a Python repr.
@@ -385,6 +387,19 @@ class ExceptionHandler:
             detail = exc.detail
         else:
             detail = json.dumps(exc.detail)
+        message = f"{exc.__class__.__name__} on {request.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]"
+        # A 4xx is an expected client-facing outcome: the status and detail say everything a traceback would, and a
+        # client retrying one every few seconds would otherwise fill the rotated log files with identical tracebacks.
+        if exc.status_code < status.HTTP_500_INTERNAL_SERVER_ERROR:
+            cause = ""
+            if exc.__cause__ is not None:
+                # FastAPI raises a 400 "error parsing the body" from whatever failed while reading the request body,
+                # except invalid JSON (that becomes a 422 RequestValidationError); the repr keeps the root cause on
+                # the same line instead of logging a traceback for every such request
+                cause = f" (caused by {_short_single_line(repr(exc.__cause__))})"
+            logger.warning(f"{message} {exc.status_code}: {_short_single_line(detail)}{cause}")
+        else:
+            logger.warning(message, exc_info=exc)
         problem = _problem(
             title=problem_title(exc.status_code),
             status_code=exc.status_code,
@@ -410,10 +425,8 @@ class ExceptionHandler:
     def handle_validation_exception(self, request: Request, exc: Exception) -> JSONResponse:
         assert isinstance(exc, RequestValidationError), f"Expected RequestValidationError, got {type(exc)}"
         occurrence = _occurrence_of(request)
-        logger.warning(
-            f"{exc.__class__.__name__} on {request.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]",
-            exc_info=exc,
-        )
+        message = f"{exc.__class__.__name__} on {request.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]"
+        logger.warning(f"{message} {status.HTTP_422_UNPROCESSABLE_CONTENT}: {_short_single_line(str(exc))}")
         validation_issues = [_validation_issue(error) for error in exc.errors()]
         problem = _problem(
             title=VALIDATION_PROBLEM_TITLE,

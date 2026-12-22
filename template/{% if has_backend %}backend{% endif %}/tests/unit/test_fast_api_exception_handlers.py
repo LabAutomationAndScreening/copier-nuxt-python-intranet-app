@@ -1,4 +1,5 @@
 import json
+import logging
 import random
 from collections.abc import Callable
 from collections.abc import Mapping
@@ -34,6 +35,7 @@ from fastapi import HTTPException
 from fastapi import Path
 from fastapi import Query
 from fastapi import status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.testclient import TestClient
@@ -60,6 +62,32 @@ _METHOD_THE_ARBITRARY_ROUTE_DOES_NOT_ANSWER = "DELETE"
 
 def _make_the_arbitrary_route_raise(mocker: MockerFixture, side_effect: Exception | Callable[..., NoReturn]) -> None:
     _ = mocker.patch.object(HealthcheckResponse, HealthcheckResponse.__init__.__name__, side_effect=side_effect)
+
+
+def _random_client_error_status_code() -> int:
+    return random.choice(
+        (
+            status.HTTP_400_BAD_REQUEST,
+            status.HTTP_403_FORBIDDEN,
+            status.HTTP_404_NOT_FOUND,
+            status.HTTP_409_CONFLICT,
+        )
+    )
+
+
+def _random_server_error_status_code_above_500() -> int:
+    return random.choice(
+        (status.HTTP_502_BAD_GATEWAY, status.HTTP_503_SERVICE_UNAVAILABLE, status.HTTP_504_GATEWAY_TIMEOUT)
+    )
+
+
+def _only_handler_log_record(caplog: pytest.LogCaptureFixture) -> logging.LogRecord:
+    records = [record for record in caplog.records if record.name == fast_api_exception_handlers.__name__]
+    assert len(records) == 1
+    return records[0]
+
+
+_LOGGED_DETAIL_LIMIT = 2000
 
 
 class _BodyPayload(CamelCaseModel):
@@ -1145,3 +1173,205 @@ class TestExceptionHandlers:
         assert _ARBITRARY_ROUTE_METHOD in log_message
         assert _ARBITRARY_ROUTE in log_message
         assert expected_error_message in log_stack_trace
+
+
+class TestGivenRouteMockedToRaiseHttpExceptionWhenRequested:
+    @pytest.fixture(autouse=True)
+    def _setup(self, mocker: MockerFixture, caplog: pytest.LogCaptureFixture):
+        self.mocker = mocker
+        self.caplog = caplog
+        self.client = TestClient(
+            app,
+            raise_server_exceptions=False,  # this makes sure our exception handlers get exercised
+        )
+
+    def _make_route_raise_client_error_from(self, cause: Exception, *, detail: str) -> None:
+        def raise_from_cause(*_: object, **__: object) -> NoReturn:
+            raise HTTPException(status_code=_random_client_error_status_code(), detail=detail) from cause
+
+        _make_the_arbitrary_route_raise(self.mocker, raise_from_cause)
+
+    @pytest.mark.parametrize(
+        "expected_status_code",
+        [
+            pytest.param(_random_client_error_status_code(), id="arbitrary-4xx"),
+            pytest.param(status.HTTP_500_INTERNAL_SERVER_ERROR - 1, id="highest-4xx"),
+        ],
+    )
+    def test_Given_client_error_status__Then_one_warning_line_without_traceback_naming_request_status_detail_and_trace_id(
+        self, expected_status_code: int
+    ):
+        expected_detail = str(uuid4())
+        _make_the_arbitrary_route_raise(
+            self.mocker, HTTPException(status_code=expected_status_code, detail=expected_detail)
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        problem = ProblemDetails.model_validate(response.json())
+        record = _only_handler_log_record(self.caplog)
+
+        assert record.levelno == logging.WARNING
+        assert record.exc_info is None
+        assert record.getMessage() == (
+            f"{HTTPException.__name__} on {_ARBITRARY_ROUTE_METHOD} {_ARBITRARY_ROUTE} [urn:uuid:{problem.trace_id}] "
+            f"{expected_status_code}: {expected_detail}"
+        )
+
+    @pytest.mark.parametrize(
+        "expected_status_code",
+        [
+            pytest.param(status.HTTP_500_INTERNAL_SERVER_ERROR, id="lowest-5xx"),
+            pytest.param(_random_server_error_status_code_above_500(), id="arbitrary-5xx"),
+        ],
+    )
+    def test_Given_server_error_status__Then_warning_logged_with_traceback_and_trace_id(
+        self, expected_status_code: int
+    ):
+        expected_error = HTTPException(status_code=expected_status_code, detail=str(uuid4()))
+        _make_the_arbitrary_route_raise(self.mocker, expected_error)
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        problem = ProblemDetails.model_validate(response.json())
+        record = _only_handler_log_record(self.caplog)
+
+        assert record.levelno == logging.WARNING
+        assert record.exc_info is not None
+        assert record.exc_info[1] is expected_error
+        assert problem.trace_id in record.getMessage()
+
+    def test_Given_client_error_status_and_detail_is_not_a_string__Then_one_warning_line_with_json_encoded_detail(
+        self,
+    ):
+        expected_detail = {"field": str(uuid4()), "values": [random.randint(1, 100), random.randint(1, 100)]}
+        _make_the_arbitrary_route_raise(
+            self.mocker, HTTPException(status_code=_random_client_error_status_code(), detail=expected_detail)
+        )
+
+        _ = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        record = _only_handler_log_record(self.caplog)
+
+        assert record.exc_info is None
+        assert json.dumps(expected_detail) in record.getMessage()
+
+    def test_Given_client_error_status_and_detail_contains_line_breaks_and_control_characters__Then_one_warning_line_with_them_escaped__and_response_detail_unchanged(
+        self,
+    ):
+        head, middle, tail = str(uuid4()), str(uuid4()), str(uuid4())
+        expected_detail = f"{head}\r{middle}\n{tail}\x1b\u2028\x85\x00"
+        _make_the_arbitrary_route_raise(
+            self.mocker, HTTPException(status_code=_random_client_error_status_code(), detail=expected_detail)
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        problem = ProblemDetails.model_validate(response.json())
+        message = _only_handler_log_record(self.caplog).getMessage()
+
+        assert f"{head}\\r{middle}\\n{tail}\\x1b\\u2028\\x85\\x00" in message
+        assert message.isprintable()
+        assert problem.detail == expected_detail
+
+    def test_Given_client_error_status_and_detail_of_line_breaks_that_escape_past_the_log_limit__Then_escaped_logged_detail_truncated__and_response_detail_complete(
+        self,
+    ):
+        shortest_detail_escaping_past_the_limit = _LOGGED_DETAIL_LIMIT // len("\\n") + 1
+        expected_detail = "\n" * random.randint(shortest_detail_escaping_past_the_limit, _LOGGED_DETAIL_LIMIT)
+        _make_the_arbitrary_route_raise(
+            self.mocker, HTTPException(status_code=_random_client_error_status_code(), detail=expected_detail)
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        problem = ProblemDetails.model_validate(response.json())
+        message = _only_handler_log_record(self.caplog).getMessage()
+
+        assert message.endswith("\\n...(truncated)")
+        assert problem.detail == expected_detail
+
+    def test_Given_client_error_status_and_detail_exactly_at_the_log_limit__Then_whole_detail_logged(self):
+        expected_detail = "a" * _LOGGED_DETAIL_LIMIT
+        _make_the_arbitrary_route_raise(
+            self.mocker, HTTPException(status_code=_random_client_error_status_code(), detail=expected_detail)
+        )
+
+        _ = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert _only_handler_log_record(self.caplog).getMessage().endswith(f": {expected_detail}")
+
+    def test_Given_client_error_status_and_detail_one_character_over_the_log_limit__Then_logged_detail_truncated_at_the_limit(
+        self,
+    ):
+        detail = "a" * (_LOGGED_DETAIL_LIMIT + 1)
+        _make_the_arbitrary_route_raise(
+            self.mocker, HTTPException(status_code=_random_client_error_status_code(), detail=detail)
+        )
+
+        _ = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert (
+            _only_handler_log_record(self.caplog)
+            .getMessage()
+            .endswith(f": {detail[:_LOGGED_DETAIL_LIMIT]}...(truncated)")
+        )
+
+    def test_Given_client_error_raised_from_another_exception__Then_one_warning_line_naming_the_cause_without_traceback(
+        self,
+    ):
+        expected_detail = str(uuid4())
+        expected_cause = ValueError(str(uuid4()))
+        self._make_route_raise_client_error_from(expected_cause, detail=expected_detail)
+
+        _ = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        record = _only_handler_log_record(self.caplog)
+
+        assert record.exc_info is None
+        assert record.getMessage().endswith(f": {expected_detail} (caused by {expected_cause!r})")
+
+    def test_Given_client_error_raised_from_a_cause_whose_repr_contains_control_characters__Then_one_warning_line_with_them_escaped_in_the_cause(
+        self,
+    ):
+        cause_head, cause_tail = str(uuid4()), str(uuid4())
+
+        class _ReprWithControlCharacters:
+            def __repr__(self) -> str:
+                return f"{cause_head}\n{cause_tail}\x1b"
+
+        self._make_route_raise_client_error_from(ValueError(_ReprWithControlCharacters()), detail=str(uuid4()))
+
+        _ = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        message = _only_handler_log_record(self.caplog).getMessage()
+
+        assert f"(caused by ValueError({cause_head}\\n{cause_tail}\\x1b))" in message
+        assert message.isprintable()
+
+
+def test_When_a_body_with_more_than_one_invalid_value_is_sent__Then_one_warning_line_without_traceback_naming_request_status_trace_id_and_every_invalid_value(
+    caplog: pytest.LogCaptureFixture,
+):
+    client = _client_for_an_app_with_a_body_route()
+    first_invalid_value, second_invalid_value = str(uuid4()), str(uuid4())
+
+    response = client.post(
+        _BODY_ROUTE,
+        json={_wire_name("item_count"): first_invalid_value, _wire_name("item_sizes"): [second_invalid_value]},
+    )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    problem = ValidationProblemDetails.model_validate(response.json())
+    record = _only_handler_log_record(caplog)
+    message = record.getMessage()
+
+    assert record.levelno == logging.WARNING
+    assert record.exc_info is None
+    assert message.startswith(
+        f"{RequestValidationError.__name__} on POST {_BODY_ROUTE} [urn:uuid:{problem.trace_id}] "
+        f"{status.HTTP_422_UNPROCESSABLE_CONTENT}: "
+    )
+    assert first_invalid_value in message
+    assert second_invalid_value in message
+    assert message.isprintable()
