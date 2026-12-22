@@ -63,7 +63,7 @@ dev = [
     "pyinstaller{% endraw %}{{ pyinstaller_version }}{% raw %}",{% endraw %}{% endif %}{% raw %}{% endraw %}{% if install_as_windows_service %}{% raw %}
     "types-pywin32>=312.0.0.20261006", # pywin32 itself only installs on Windows; the stubs type win_service.py on every platform{% endraw %}{% endif %}{% raw %}{% endraw %}{% if is_circuit_python_driver %}{% raw %}
     "pytest-reserial{% endraw %}{{ pytest_reserial_version }}{% raw %}",
-    "circup>=3.0.1",
+    "circup>=3.2.0", # older versions recurse until they crash on firmware whose package re-exports its own modules: https://github.com/adafruit/circup/issues/275
     "adafruit-circuitpython-busdevice==5.2.17", # no specific reason for this version, just pinning to ensure no unintended drift during firmware builds
     "adafruit-circuitpython-register==1.11.3", # no specific reason for this version, just pinning to ensure no unintended drift during firmware builds{% endraw %}{% endif %}{% raw %}
 ]{% endraw %}{% if backend_uses_graphql %}{% raw %}
