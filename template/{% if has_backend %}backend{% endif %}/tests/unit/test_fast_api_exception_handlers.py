@@ -61,7 +61,9 @@ _METHOD_THE_ARBITRARY_ROUTE_DOES_NOT_ANSWER = "DELETE"
 
 
 def _make_the_arbitrary_route_raise(mocker: MockerFixture, side_effect: Exception | Callable[..., NoReturn]) -> None:
-    _ = mocker.patch.object(HealthcheckResponse, HealthcheckResponse.__init__.__name__, side_effect=side_effect)
+    _ = mocker.patch.object(
+        HealthcheckResponse, HealthcheckResponse.__init__.__name__, autospec=True, side_effect=side_effect
+    )
 
 
 def _random_client_error_status_code() -> int:
