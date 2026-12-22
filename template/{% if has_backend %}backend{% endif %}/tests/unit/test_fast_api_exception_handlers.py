@@ -1317,6 +1317,21 @@ class TestGivenRouteMockedToRaiseHttpExceptionWhenRequested:
             .endswith(f": {detail[:_LOGGED_DETAIL_LIMIT]}...(truncated)")
         )
 
+    def test_Given_client_error_status_and_detail_whose_last_escape_straddles_the_log_limit__Then_logged_detail_truncated_before_that_escape(
+        self,
+    ):
+        detail_before_the_escape = "a" * (_LOGGED_DETAIL_LIMIT - 1)
+        _make_the_arbitrary_route_raise(
+            self.mocker,
+            HTTPException(status_code=_random_client_error_status_code(), detail=f"{detail_before_the_escape}\n"),
+        )
+
+        _ = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert (
+            _only_handler_log_record(self.caplog).getMessage().endswith(f": {detail_before_the_escape}...(truncated)")
+        )
+
     def test_Given_client_error_raised_from_another_exception__Then_one_warning_line_naming_the_cause_without_traceback(
         self,
     ):

@@ -193,10 +193,17 @@ def _short(msg: str, max_len: int = 2000) -> str:
     return msg if len(msg) <= max_len else msg[:max_len] + "...(truncated)"
 
 
-def _short_single_line(msg: str) -> str:
-    return _short(
-        "".join(char if char.isprintable() else char.encode("unicode_escape").decode("ascii") for char in msg)
-    )
+def _short_single_line(msg: str, max_len: int = 2000) -> str:
+    escaped = ""
+    for char in msg:
+        if char.isprintable():
+            piece = char
+        else:
+            piece = char.encode("unicode_escape").decode("ascii")
+        if len(escaped) + len(piece) > max_len:
+            return escaped + "...(truncated)"
+        escaped += piece
+    return escaped
 
 
 @dataclass(frozen=True, kw_only=True)
