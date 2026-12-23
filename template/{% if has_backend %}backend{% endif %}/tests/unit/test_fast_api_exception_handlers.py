@@ -116,6 +116,14 @@ class _BodyPayload(CamelCaseModel):
 _BODY_ROUTE = "/items"
 
 
+def _respond_with_nothing() -> None:
+    return None
+
+
+def _allowed_methods(headers: Mapping[str, str]) -> list[str]:
+    return sorted(headers["Allow"].split(", "))
+
+
 # Arbitrary: any path works.
 _WEBSOCKET_ROUTE = "/live"
 
@@ -1598,3 +1606,17 @@ def test_When_a_websocket_route_raises_an_http_exception_before_accepting__Then_
     assert response.headers.get(header_name) == header_value
     assert _WEBSOCKET_ROUTE in message
     assert problem.trace_id in message
+
+
+def test_Given_separate_routes_serve_one_path__When_requested_with_a_method_none_of_them_answers__Then_405_allows_every_method_of_that_path__and_none_of_a_path_that_only_looks_similar():
+    shared_path_app = _app_with_a_route_leaving_its_422_to_fastapi()
+    shared_path_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)(_respond_with_nothing)
+    shared_path_app.post(_ROUTE_WITH_ONE_PATH_PARAMETER)(_respond_with_nothing)
+    shared_path_app.put(_ROUTE_WITH_ONE_PATH_PARAMETER.replace("}", ":int}"))(_respond_with_nothing)
+    register_exception_handlers(shared_path_app)
+    id_that_is_not_a_number = str(uuid4())
+
+    response = TestClient(shared_path_app).delete(_ROUTE_WITH_ONE_PATH_PARAMETER.format(thing_id=id_that_is_not_a_number))
+
+    assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+    assert _allowed_methods(response.headers) == ["GET", "POST"]
