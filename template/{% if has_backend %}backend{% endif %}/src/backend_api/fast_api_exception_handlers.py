@@ -482,7 +482,7 @@ class ExceptionHandler:
     def handle_validation_exception(self, request: Request, exc: Exception) -> JSONResponse:
         assert isinstance(exc, RequestValidationError), f"Expected RequestValidationError, got {type(exc)}"
         occurrence = _occurrence_of(request)
-        message = f"{exc.__class__.__name__} on {request.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]"
+        message = f"{exc.__class__.__name__} on {occurrence.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]"
         logger.warning(f"{message} {status.HTTP_422_UNPROCESSABLE_CONTENT}: {_short_single_line(str(exc))}")
         validation_issues = [_validation_issue(error) for error in exc.errors()]
         problem = _problem(
@@ -497,7 +497,7 @@ class ExceptionHandler:
     def handle_unhandled_exception(self, request: Request, exc: Exception) -> JSONResponse:
         occurrence = _occurrence_of(request)
         logger.error(
-            f"Unhandled {exc.__class__.__name__} on {request.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]",
+            f"Unhandled {exc.__class__.__name__} on {occurrence.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]",
             exc_info=exc,
         )
 
