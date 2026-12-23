@@ -88,6 +88,12 @@ def _random_server_error_status_code_above_500() -> int:
     )
 
 
+def _random_status_code_forbidding_a_body() -> int:
+    return random.choice(
+        (status.HTTP_204_NO_CONTENT, status.HTTP_205_RESET_CONTENT, status.HTTP_304_NOT_MODIFIED)
+    )
+
+
 def _only_handler_log_record(caplog: pytest.LogCaptureFixture) -> logging.LogRecord:
     records = [record for record in caplog.records if record.name == fast_api_exception_handlers.__name__]
     assert len(records) == 1
@@ -1100,6 +1106,30 @@ class TestExceptionHandlers:
 
         assert response.headers.get(other_header_name) == other_header_value
         assert [name for name, value in response.headers.multi_items() if value == value_not_to_send] == []
+
+    def test_Given_route_mocked_to_raise_an_http_exception_with_a_status_that_forbids_a_body__Then_the_response_has_no_body_or_content_type__and_sends_the_headers_not_describing_a_body(
+        self,
+    ):
+        expected_status_code = _random_status_code_forbidding_a_body()
+        header_name = f"X-{uuid4()}"
+        header_value = str(uuid4())
+        length_of_another_body = str(random.randint(1, 1000))
+        _make_the_arbitrary_route_raise(
+            self.mocker,
+            HTTPException(
+                status_code=expected_status_code,
+                headers={header_name: header_value, "Content-Length": length_of_another_body},
+            ),
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert response.status_code == expected_status_code
+        assert response.content == b""
+        assert "Content-Type" not in response.headers
+        assert response.headers.get("Content-Length") != length_of_another_body
+        assert response.headers.get(header_name) == header_value
+        assert "Access-Control-Allow-Origin" in response.headers
 
     def test_Given_route_mocked_to_raise_an_http_exception_with_a_status_code_http_status_does_not_name__Then_the_problem_keeps_that_status__and_is_given_the_generic_title(
         self,
