@@ -1422,6 +1422,7 @@ class TestGivenRouteMockedToRaiseHttpExceptionWhenRequested:
         [
             pytest.param(f"X-{uuid4()}", f"{uuid4()}→", id="value-latin-1-cannot-encode"),
             pytest.param(f"X-{uuid4()}", f"{uuid4()}\n{uuid4()}", id="value-with-a-line-break"),
+            pytest.param(f"X {uuid4()}", str(uuid4()), id="name-with-a-space"),
         ],
     )
     def test_Given_an_exception_with_a_header_that_cannot_be_sent__Then_the_problem_keeps_its_status_and_detail__and_only_that_header_is_left_out(
