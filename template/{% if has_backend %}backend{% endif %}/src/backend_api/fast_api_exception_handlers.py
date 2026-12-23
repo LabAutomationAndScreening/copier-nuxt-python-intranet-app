@@ -486,8 +486,10 @@ class ExceptionHandler:
         if exc.headers is not None:
             for name, value in exc.headers.items():
                 if not _can_be_sent(name=name, value=value):
-                    header = _short_single_line(f"{name!r}: {value!r}")
-                    logger.warning(f"{message} left out a header HTTP doesn't allow: {header}")
+                    # the value could be a secret, such as a malformed cookie, so only the name is logged
+                    logger.warning(
+                        f"{message} left out a header whose name or value HTTP doesn't allow: {_short_single_line(repr(name))}"
+                    )
                     continue
                 if name.lower() in _HEADERS_DESCRIBING_A_BODY:
                     continue

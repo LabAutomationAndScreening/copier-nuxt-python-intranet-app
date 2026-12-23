@@ -1540,7 +1540,8 @@ class TestGivenRouteMockedToRaiseHttpExceptionWhenRequested:
         assert response.headers.get(other_header_name) == other_header_value
         assert unsendable_name.lower() not in list(response.headers)
         assert len(messages_naming_the_header) == 1
-        assert repr(unsendable_value) in messages_naming_the_header[0]
+        # the value could be a secret, such as a malformed cookie, so the line ends with the name
+        assert messages_naming_the_header[0].endswith(repr(unsendable_name))
         assert problem.trace_id in messages_naming_the_header[0]
         assert messages_naming_the_header[0].isprintable()
 
