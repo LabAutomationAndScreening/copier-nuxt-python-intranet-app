@@ -34,6 +34,7 @@ from fastapi import Header
 from fastapi import HTTPException
 from fastapi import Path
 from fastapi import Query
+from fastapi import WebSocket
 from fastapi import status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -45,6 +46,7 @@ from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import JsonValue
 from pytest_mock import MockerFixture
+from starlette.testclient import WebSocketDenialResponse
 
 from .spy_helpers import logged_message
 from .status_code_helpers import random_error_status_code_http_status_does_not_name
@@ -104,6 +106,10 @@ class _BodyPayload(CamelCaseModel):
 
 # The path and method are arbitrary: any route that takes a JSON body works, and the app's own routes have none.
 _BODY_ROUTE = "/items"
+
+
+# Arbitrary: any path works.
+_WEBSOCKET_ROUTE = "/live"
 
 
 def _wire_name(field_name: str) -> str:
@@ -1480,3 +1486,39 @@ def test_When_a_body_with_more_than_one_invalid_value_is_sent__Then_one_warning_
     assert first_invalid_value in message
     assert second_invalid_value in message
     assert message.isprintable()
+
+
+def test_When_a_websocket_route_raises_an_http_exception_before_accepting__Then_the_client_is_refused_with_its_status_problem_and_headers__and_one_log_line_names_the_route_and_trace_id(
+    caplog: pytest.LogCaptureFixture,
+):
+    expected_status_code = random_error_status_code_http_status_names()
+    expected_detail = str(uuid4())
+    header_name = f"X-{uuid4()}"
+    header_value = str(uuid4())
+    websocket_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+    @websocket_app.websocket(_WEBSOCKET_ROUTE)
+    async def refuse(websocket: WebSocket) -> None:
+        raise HTTPException(
+            status_code=expected_status_code, detail=expected_detail, headers={header_name: header_value}
+        )
+
+    register_exception_handlers(websocket_app)
+
+    with (
+        pytest.raises(WebSocketDenialResponse) as denial,
+        TestClient(websocket_app).websocket_connect(_WEBSOCKET_ROUTE),
+    ):
+        pass
+
+    response = denial.value
+    problem = ProblemDetails.model_validate(response.json())
+    message = _only_handler_log_record(caplog).getMessage()
+
+    assert response.status_code == expected_status_code
+    assert problem.status == expected_status_code
+    assert problem.detail == expected_detail
+    assert problem.instance == _WEBSOCKET_ROUTE
+    assert response.headers.get(header_name) == header_value
+    assert _WEBSOCKET_ROUTE in message
+    assert problem.trace_id in message
