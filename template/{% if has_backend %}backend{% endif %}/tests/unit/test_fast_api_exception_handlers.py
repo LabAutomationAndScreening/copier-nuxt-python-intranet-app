@@ -1622,3 +1622,19 @@ def test_Given_separate_routes_serve_one_path__When_requested_with_a_method_none
 
     assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
     assert _allowed_methods(response.headers) == ["GET", "POST"]
+
+
+def test_Given_a_mount_answers_a_405__When_an_app_route_has_the_path_left_after_the_mounts_prefix__Then_the_405_allows_only_the_methods_the_mount_named():
+    path_in_the_mount = f"/{uuid4()}"
+    mount_prefix = f"/{uuid4()}"
+    mounting_app = _app_with_a_route_leaving_its_422_to_fastapi()
+    mounting_app.post(path_in_the_mount)(_respond_with_nothing)
+    mounted_router = APIRouter()
+    mounted_router.get(path_in_the_mount)(_respond_with_nothing)
+    mounting_app.mount(mount_prefix, mounted_router)
+    register_exception_handlers(mounting_app)
+
+    response = TestClient(mounting_app).delete(f"{mount_prefix}{path_in_the_mount}")
+
+    assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+    assert _allowed_methods(response.headers) == ["GET"]
