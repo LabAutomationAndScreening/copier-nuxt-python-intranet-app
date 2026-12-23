@@ -445,6 +445,8 @@ class ExceptionHandler:
                     continue
                 if _SENDABLE_HEADER_NAME.fullmatch(name) is None:
                     continue
+                if not isinstance(value, str):
+                    continue
                 if _SENDABLE_HEADER_VALUE.fullmatch(value) is None:
                     continue
                 _ = response.headers.setdefault(name, value)  # the app's CORS headers win over the exception's
