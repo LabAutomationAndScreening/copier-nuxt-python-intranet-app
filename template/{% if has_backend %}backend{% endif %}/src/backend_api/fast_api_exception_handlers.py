@@ -436,7 +436,7 @@ class ExceptionHandler:
         if isinstance(exc.detail, str):
             detail = exc.detail
         else:
-            detail = json.dumps(jsonable_encoder(exc.detail, sqlalchemy_safe=False))
+            detail = json.dumps(jsonable_encoder(exc.detail, sqlalchemy_safe=False), ensure_ascii=False)
         message = f"{exc.__class__.__name__} on {occurrence.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]"
         # A 4xx is an expected client-facing outcome: the status and detail say everything a traceback would, and a
         # client retrying one every few seconds would otherwise fill the rotated log files with identical tracebacks.
