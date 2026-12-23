@@ -1417,6 +1417,37 @@ class TestGivenRouteMockedToRaiseHttpExceptionWhenRequested:
         assert f"(caused by ValueError({cause_head}\\n{cause_tail}\\x1b))" in message
         assert message.isprintable()
 
+    @pytest.mark.parametrize(
+        ("unsendable_name", "unsendable_value"),
+        [
+            pytest.param(f"X-{uuid4()}", f"{uuid4()}→", id="value-latin-1-cannot-encode"),
+        ],
+    )
+    def test_Given_an_exception_with_a_header_that_cannot_be_sent__Then_the_problem_keeps_its_status_and_detail__and_only_that_header_is_left_out(
+        self, unsendable_name: str, unsendable_value: str
+    ):
+        expected_status_code = _random_client_error_status_code()
+        expected_detail = str(uuid4())
+        other_header_name = f"X-{uuid4()}"
+        other_header_value = str(uuid4())
+        _make_the_arbitrary_route_raise(
+            self.mocker,
+            HTTPException(
+                status_code=expected_status_code,
+                detail=expected_detail,
+                headers={unsendable_name: unsendable_value, other_header_name: other_header_value},
+            ),
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert response.status_code == expected_status_code
+        problem = ProblemDetails.model_validate(response.json())
+
+        assert problem.detail == expected_detail
+        assert response.headers.get(other_header_name) == other_header_value
+        assert unsendable_value not in response.headers.values()
+
 
 def test_When_a_body_with_more_than_one_invalid_value_is_sent__Then_one_warning_line_without_traceback_naming_request_status_trace_id_and_every_invalid_value(
     caplog: pytest.LogCaptureFixture,
