@@ -69,7 +69,7 @@ class TestCliArgParsing:
         assert self._built_config().log_level == expected_log_level.lower()
 
     def test_Given_port_specified__Then_port_passed_to_uvicorn_and_stored_on_app_state(self):
-        expected_port = random.randint(1000, 9999)
+        expected_port = random.choice([port for port in range(1000, 10000) if port != DEPLOYED_PORT_NUMBER])
 
         self._run_entrypoint([f"--port={expected_port}"])
 
