@@ -1427,7 +1427,7 @@ class TestGivenRouteMockedToRaiseHttpExceptionWhenRequested:
             pytest.param(f"X-{uuid4()}", random.randint(1, 100), id="value-that-is-not-a-string"),
         ],
     )
-    def test_Given_an_exception_with_a_header_that_cannot_be_sent__Then_the_problem_keeps_its_status_and_detail__and_only_that_header_is_left_out(
+    def test_Given_an_exception_with_a_header_that_cannot_be_sent__Then_the_problem_keeps_its_status_and_detail__and_only_that_header_is_left_out__and_one_log_line_names_it(
         self, unsendable_name: str, unsendable_value: str
     ):
         expected_status_code = _random_client_error_status_code()
@@ -1447,10 +1447,17 @@ class TestGivenRouteMockedToRaiseHttpExceptionWhenRequested:
 
         assert response.status_code == expected_status_code
         problem = ProblemDetails.model_validate(response.json())
+        messages_naming_the_header = [
+            record.getMessage() for record in self.caplog.records if repr(unsendable_name) in record.getMessage()
+        ]
 
         assert problem.detail == expected_detail
         assert response.headers.get(other_header_name) == other_header_value
         assert unsendable_name.lower() not in response.headers.keys()
+        assert len(messages_naming_the_header) == 1
+        assert repr(unsendable_value) in messages_naming_the_header[0]
+        assert problem.trace_id in messages_naming_the_header[0]
+        assert messages_naming_the_header[0].isprintable()
 
 
 def test_When_a_body_with_more_than_one_invalid_value_is_sent__Then_one_warning_line_without_traceback_naming_request_status_trace_id_and_every_invalid_value(
