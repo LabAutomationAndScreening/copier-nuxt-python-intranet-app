@@ -54,6 +54,7 @@ def run(*, stop_event: threading.Event, host: str, port: int, log_level: str) ->
     server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level=log_level))
     server_control = ServerControl(stop_event=stop_event)
     app.state.server_control = server_control
+    app.state.port = port
 
     def watch_for_stop():
         _ = stop_event.wait()
