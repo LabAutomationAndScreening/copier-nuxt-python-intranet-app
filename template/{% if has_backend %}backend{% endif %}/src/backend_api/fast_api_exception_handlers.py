@@ -387,7 +387,9 @@ _SENDABLE_HEADER_NAME = re.compile(r"[-!#$%&'*+.^_`|~0-9A-Za-z]+")
 _SENDABLE_HEADER_VALUE = re.compile(r"(?![\t ])[\t -~\x80-\xff]*(?<![\t ])")
 
 
-def _can_be_sent(*, name: str, value: object) -> bool:
+def _can_be_sent(*, name: object, value: object) -> bool:
+    if not isinstance(name, str):
+        return False
     if _SENDABLE_HEADER_NAME.fullmatch(name) is None:
         return False
     if not isinstance(value, str):
@@ -451,11 +453,11 @@ class ExceptionHandler:
         response = self._json_response(listing_its_validation_issues(problem))
         if exc.headers is not None:
             for name, value in exc.headers.items():
-                if name.lower() in _HEADERS_DESCRIBING_A_BODY:
-                    continue
                 if not _can_be_sent(name=name, value=value):
                     header = _short_single_line(f"{name!r}: {value!r}")
                     logger.warning(f"{message} left out a header HTTP doesn't allow: {header}")
+                    continue
+                if name.lower() in _HEADERS_DESCRIBING_A_BODY:
                     continue
                 _ = response.headers.setdefault(name, value)  # the app's CORS headers win over the exception's
         return response
