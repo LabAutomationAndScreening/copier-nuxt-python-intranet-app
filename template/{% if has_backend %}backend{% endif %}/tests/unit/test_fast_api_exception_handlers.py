@@ -3,6 +3,8 @@ import logging
 import random
 from collections.abc import Callable
 from collections.abc import Mapping
+from datetime import UTC
+from datetime import datetime
 from http import HTTPStatus
 from typing import Annotated
 from typing import NoReturn
@@ -99,6 +101,9 @@ def _only_handler_log_record(caplog: pytest.LogCaptureFixture) -> logging.LogRec
 
 
 _LOGGED_DETAIL_LIMIT = 2000
+
+# FastAPI's jsonable_encoder drops every key that starts with "_sa", taking it for SQLAlchemy's internal state.
+_KEY_FASTAPI_LEAVES_OUT_BY_DEFAULT = "_sample_counts"
 
 
 class _BodyPayload(CamelCaseModel):
@@ -1054,18 +1059,30 @@ class TestExceptionHandlers:
         assert _METHOD_THE_ARBITRARY_ROUTE_DOES_NOT_ANSWER in log_message
         assert _ARBITRARY_ROUTE in log_message
 
-    def test_Given_route_raises_http_exception_with_a_non_string_detail__Then_detail_is_json_encoded(self):
+    def test_Given_route_raises_http_exception_with_a_detail_holding_values_plain_json_cannot_encode__Then_detail_is_json_encoded(
+        self,
+    ):
         expected_status_code = random_error_status_code_http_status_names()
-        expected_detail = {"field": str(uuid4()), "values": [random.randint(1, 100), random.randint(1, 100)]}
+        uuid_key, uuid_value = uuid4(), uuid4()
+        moment = datetime.now(tz=UTC)
+        values = [random.randint(1, 100), random.randint(1, 100)]
         _make_the_arbitrary_route_raise(
-            self.mocker, HTTPException(status_code=expected_status_code, detail=expected_detail)
+            self.mocker,
+            HTTPException(
+                status_code=expected_status_code,
+                detail={uuid_key: uuid_value, "moment": moment, _KEY_FASTAPI_LEAVES_OUT_BY_DEFAULT: values},
+            ),
         )
 
         response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
 
         assert response.status_code == expected_status_code
         problem = ProblemDetails.model_validate(response.json())
-        assert json.loads(problem.detail) == expected_detail
+        assert json.loads(problem.detail) == {
+            str(uuid_key): str(uuid_value),
+            "moment": moment.isoformat(),
+            _KEY_FASTAPI_LEAVES_OUT_BY_DEFAULT: values,
+        }
 
     def test_Given_route_mocked_to_raise_an_http_exception_with_headers_describing_another_body_and_a_cors_header__Then_the_response_sends_none_of_those_values__and_sends_the_other_header(
         self,
