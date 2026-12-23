@@ -1638,3 +1638,23 @@ def test_Given_a_mount_answers_a_405__When_an_app_route_has_the_path_left_after_
 
     assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
     assert _allowed_methods(response.headers) == ["GET"]
+
+
+def test_Given_a_route_raises_a_405_itself__When_another_route_serves_the_same_path__Then_the_response_sends_the_allow_header_it_was_raised_with():
+    path = f"/{uuid4()}"
+    method_neither_route_answers = "PATCH"
+    raising_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+    @raising_app.get(path)
+    def refuse() -> None:
+        raise HTTPException(
+            status_code=status.HTTP_405_METHOD_NOT_ALLOWED, headers={"Allow": method_neither_route_answers}
+        )
+
+    raising_app.post(path)(_respond_with_nothing)
+    register_exception_handlers(raising_app)
+
+    response = TestClient(raising_app).get(path)
+
+    assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+    assert _allowed_methods(response.headers) == [method_neither_route_answers]
