@@ -1658,3 +1658,24 @@ def test_Given_a_route_raises_a_405_itself__When_another_route_serves_the_same_p
 
     assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
     assert _allowed_methods(response.headers) == [method_neither_route_answers]
+
+
+def test_Given_the_app_an_included_router_and_a_nested_router_serve_one_path__When_requested_with_a_method_none_of_them_answers__Then_405_allows_every_method_of_that_path__and_none_of_the_same_path_under_another_prefix():
+    path = f"{_ROUTER_PREFIX}{_NESTED_ROUTER_PREFIX}{_ROUTE_WITH_ONE_PATH_PARAMETER}"
+    nested_router = APIRouter()
+    nested_router.get(_ROUTE_WITH_ONE_PATH_PARAMETER)(_respond_with_nothing)
+    outer_router = APIRouter()
+    outer_router.include_router(nested_router, prefix=_NESTED_ROUTER_PREFIX)
+    outer_router.post(f"{_NESTED_ROUTER_PREFIX}{_ROUTE_WITH_ONE_PATH_PARAMETER}")(_respond_with_nothing)
+    router_under_another_prefix = APIRouter()
+    router_under_another_prefix.patch(_ROUTE_WITH_ONE_PATH_PARAMETER)(_respond_with_nothing)
+    including_app = _app_with_a_route_leaving_its_422_to_fastapi()
+    including_app.include_router(outer_router, prefix=_ROUTER_PREFIX)
+    including_app.include_router(router_under_another_prefix, prefix=_ROUTER_PREFIX)
+    including_app.put(path)(_respond_with_nothing)
+    register_exception_handlers(including_app)
+
+    response = TestClient(including_app).delete(path.format(thing_id=uuid4()))
+
+    assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+    assert _allowed_methods(response.headers) == ["GET", "POST", "PUT"]
