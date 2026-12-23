@@ -416,7 +416,10 @@ class ExceptionHandler:
         )
         response = self._json_response(listing_its_validation_issues(problem))
         if exc.headers is not None:
-            response.headers.update(exc.headers)
+            for name, value in exc.headers.items():
+                # a header the response already has describes its own body or the app's CORS policy, and the exception's
+                # may describe another body, such as an upstream response's
+                _ = response.headers.setdefault(name, value)
         return response
 
     def register(self):
