@@ -212,9 +212,13 @@ def _short_single_line(msg: str, max_len: int = 2000) -> str:
 
 
 def _methods_of_the_requested_path(*, app: FastAPI, request: Request | WebSocket) -> set[str]:
+    scope = dict(request.scope)
+    if "app_root_path" in scope:
+        # a mount took the request and added its prefix to root_path, which routes leave out of the path they match
+        scope["root_path"] = scope["app_root_path"]
     methods: set[str] = set()
     for route_context in iter_route_contexts(app.routes):
-        match, _ = route_context.matches(request.scope)
+        match, _ = route_context.matches(scope)
         if match is Match.PARTIAL:  # the route serves the path, but not with the request's method
             assert route_context.methods is not None, f"Expected route {route_context.path} to have methods"
             methods |= route_context.methods
@@ -489,7 +493,8 @@ class ExceptionHandler:
         if exc.status_code == status.HTTP_405_METHOD_NOT_ALLOWED:
             # the exception names the methods of only the first route that serves the path
             methods = _methods_of_the_requested_path(app=self._app, request=request)
-            response.headers["Allow"] = ", ".join(sorted(methods))
+            if len(methods) > 0:
+                response.headers["Allow"] = ", ".join(sorted(methods))
         return response
 
     def register(self):
