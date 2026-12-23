@@ -1100,6 +1100,22 @@ class TestExceptionHandlers:
         assert non_ascii_text in problem.detail
         assert json.loads(problem.detail) == expected_detail
 
+    def test_Given_route_raises_http_exception_with_text_utf_8_cannot_encode_in_a_non_string_detail__Then_detail_is_json_encoded(
+        self,
+    ):
+        expected_status_code = random_error_status_code_http_status_names()
+        lone_surrogate = "\ud800"  # json.loads accepts one from a client, but UTF-8 has no encoding for it
+        expected_detail = {"name": f"{uuid4()}{lone_surrogate}"}
+        _make_the_arbitrary_route_raise(
+            self.mocker, HTTPException(status_code=expected_status_code, detail=expected_detail)
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert response.status_code == expected_status_code
+        problem = ProblemDetails.model_validate(response.json())
+        assert json.loads(problem.detail) == expected_detail
+
     def test_Given_route_mocked_to_raise_an_http_exception_with_headers_describing_another_body_and_a_cors_header__Then_the_response_sends_none_of_those_values__and_sends_the_other_header(
         self,
     ):
