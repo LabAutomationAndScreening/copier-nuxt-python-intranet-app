@@ -15,6 +15,7 @@ from urllib.parse import quote
 import structlog
 from fastapi import FastAPI
 from fastapi import Request
+from fastapi import WebSocket
 from fastapi import params
 from fastapi import status
 from fastapi.dependencies.models import Dependant  # 'dependant' is FastAPI's term  # spellchecker:disable-line
@@ -210,13 +211,17 @@ def _short_single_line(msg: str, max_len: int = 2000) -> str:
 @dataclass(frozen=True, kw_only=True)
 class _Occurrence:
     trace_id: str
+    method: str
     path: str
 
 
-def _occurrence_of(request: Request) -> _Occurrence:
+def _occurrence_of(request: Request | WebSocket) -> _Occurrence:
+    if isinstance(request, WebSocket):
+        # _bind_trace_id only runs for HTTP requests, so a WebSocket has no trace ID yet
+        return _Occurrence(trace_id=str(uuid7()), method="WebSocket", path=request.url.path)
     trace_id = getattr(request.state, TRACE_ID_LOG_FIELD)
     assert isinstance(trace_id, str), f"Expected the request's trace ID to be a string, got {type(trace_id)}"
-    return _Occurrence(trace_id=trace_id, path=request.url.path)
+    return _Occurrence(trace_id=trace_id, method=request.method, path=request.url.path)
 
 
 async def _bind_trace_id(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
@@ -419,7 +424,7 @@ class ExceptionHandler:
         # TODO: consider if more dynamic headers would need to be used for some complex CORS setups
         self._cors_headers = generator.simple_headers
 
-    def handle_http_exception(self, request: Request, exc: Exception) -> JSONResponse:
+    def handle_http_exception(self, request: Request | WebSocket, exc: Exception) -> JSONResponse:
         assert isinstance(exc, HTTPException), f"Expected HTTPException, got {type(exc)}"
         occurrence = _occurrence_of(request)
         # starlette annotates HTTPException.detail as str, but FastAPI's subclass widens it to Any, so a route
@@ -429,7 +434,7 @@ class ExceptionHandler:
             detail = exc.detail
         else:
             detail = json.dumps(exc.detail)
-        message = f"{exc.__class__.__name__} on {request.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]"
+        message = f"{exc.__class__.__name__} on {occurrence.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]"
         # A 4xx is an expected client-facing outcome: the status and detail say everything a traceback would, and a
         # client retrying one every few seconds would otherwise fill the rotated log files with identical tracebacks.
         if exc.status_code < status.HTTP_500_INTERNAL_SERVER_ERROR:
