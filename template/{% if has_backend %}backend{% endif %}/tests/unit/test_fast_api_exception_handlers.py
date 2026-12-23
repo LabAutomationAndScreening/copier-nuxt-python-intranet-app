@@ -34,7 +34,6 @@ from fastapi import Header
 from fastapi import HTTPException
 from fastapi import Path
 from fastapi import Query
-from fastapi import WebSocket
 from fastapi import status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -1498,7 +1497,7 @@ def test_When_a_websocket_route_raises_an_http_exception_before_accepting__Then_
     websocket_app = _app_with_a_route_leaving_its_422_to_fastapi()
 
     @websocket_app.websocket(_WEBSOCKET_ROUTE)
-    async def refuse(websocket: WebSocket) -> None:
+    async def refuse() -> None:
         raise HTTPException(
             status_code=expected_status_code, detail=expected_detail, headers={header_name: header_value}
         )
@@ -1506,7 +1505,7 @@ def test_When_a_websocket_route_raises_an_http_exception_before_accepting__Then_
     register_exception_handlers(websocket_app)
 
     with (
-        pytest.raises(WebSocketDenialResponse) as denial,
+        pytest.raises(WebSocketDenialResponse) as denial,  # noqa: PT011 # it has no message; the response is asserted below
         TestClient(websocket_app).websocket_connect(_WEBSOCKET_ROUTE),
     ):
         pass
