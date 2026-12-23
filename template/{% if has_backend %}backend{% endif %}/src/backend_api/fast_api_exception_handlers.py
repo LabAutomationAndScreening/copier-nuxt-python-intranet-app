@@ -383,6 +383,7 @@ _HEADERS_DESCRIBING_A_BODY = frozenset(
     }
 )
 
+_SENDABLE_HEADER_NAME = re.compile(r"[-!#$%&'*+.^_`|~0-9A-Za-z]+")
 _SENDABLE_HEADER_VALUE = re.compile(r"[\t -~\x80-\xff]*")
 
 
@@ -442,12 +443,11 @@ class ExceptionHandler:
             for name, value in exc.headers.items():
                 if name.lower() in _HEADERS_DESCRIBING_A_BODY:
                     continue
+                if _SENDABLE_HEADER_NAME.fullmatch(name) is None:
+                    continue
                 if _SENDABLE_HEADER_VALUE.fullmatch(value) is None:
                     continue
-                try:
-                    _ = response.headers.setdefault(name, value)  # the app's CORS headers win over the exception's
-                except UnicodeEncodeError:
-                    continue
+                _ = response.headers.setdefault(name, value)  # the app's CORS headers win over the exception's
         return response
 
     def register(self):
