@@ -219,6 +219,8 @@ def _methods_of_the_requested_path(*, app: FastAPI, request: Request | WebSocket
     methods: set[str] = set()
     for route_context in iter_route_contexts(app.routes):
         match, _ = route_context.matches(scope)
+        if match is Match.FULL:  # this route or mount took the request, so it chose the Allow of the 405 it raised
+            return set()
         if match is Match.PARTIAL:  # the route serves the path, but not with the request's method
             assert route_context.methods is not None, f"Expected route {route_context.path} to have methods"
             methods |= route_context.methods
