@@ -363,6 +363,26 @@ def _validation_summary(issues: list[ValidationIssue]) -> str:
     return summary
 
 
+# An exception can carry these when its headers come from another response, such as an upstream server's. They describe
+# that response's body, not the problem sent instead of it: a client told that the problem is gzipped can't read it.
+_HEADERS_DESCRIBING_A_BODY = frozenset(
+    {
+        "content-digest",
+        "content-disposition",
+        "content-encoding",
+        "content-language",
+        "content-length",
+        "content-location",
+        "content-md5",
+        "content-type",
+        "digest",
+        "repr-digest",
+        "trailer",
+        "transfer-encoding",
+    }
+)
+
+
 class ExceptionHandler:
     def __init__(self, app: FastAPI):
         super().__init__()
@@ -417,9 +437,9 @@ class ExceptionHandler:
         response = self._json_response(listing_its_validation_issues(problem))
         if exc.headers is not None:
             for name, value in exc.headers.items():
-                # a header the response already has describes its own body or the app's CORS policy, and the exception's
-                # may describe another body, such as an upstream response's
-                _ = response.headers.setdefault(name, value)
+                if name.lower() in _HEADERS_DESCRIBING_A_BODY:
+                    continue
+                _ = response.headers.setdefault(name, value)  # the app's CORS headers win over the exception's
         return response
 
     def register(self):
