@@ -493,7 +493,8 @@ class ExceptionHandler:
                     continue
                 _ = response.headers.setdefault(name, value)  # the app's CORS headers win over the exception's
         if exc.status_code == status.HTTP_405_METHOD_NOT_ALLOWED:
-            # the exception names the methods of only the first route that serves the path
+            # Starlette names the methods of only the first route that serves the path. The set is empty when the
+            # exception came from inside a route or mount instead, and then the Allow it was raised with stays.
             methods = _methods_of_the_requested_path(app=self._app, request=request)
             if len(methods) > 0:
                 response.headers["Allow"] = ", ".join(sorted(methods))
