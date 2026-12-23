@@ -414,7 +414,10 @@ class ExceptionHandler:
             occurrence=occurrence,
             exc_type=exc.__class__.__name__,
         )
-        return self._json_response(listing_its_validation_issues(problem))
+        response = self._json_response(listing_its_validation_issues(problem))
+        if exc.headers is not None:
+            response.headers.update(exc.headers)
+        return response
 
     def register(self):
         self._app.add_exception_handler(HTTPException, self.handle_http_exception)
