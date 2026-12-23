@@ -42,6 +42,7 @@ from starlette.convertors import StringConvertor
 from starlette.exceptions import HTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
+from starlette.routing import Match
 from starlette.routing import compile_path
 from uuid_utils import uuid7
 
@@ -208,6 +209,16 @@ def _short_single_line(msg: str, max_len: int = 2000) -> str:
             return escaped + "...(truncated)"
         escaped += piece
     return escaped
+
+
+def _methods_of_the_requested_path(*, app: FastAPI, request: Request | WebSocket) -> set[str]:
+    methods: set[str] = set()
+    for route_context in iter_route_contexts(app.routes):
+        match, _ = route_context.matches(request.scope)
+        if match is Match.PARTIAL:  # the route serves the path, but not with the request's method
+            assert route_context.methods is not None, f"Expected route {route_context.path} to have methods"
+            methods |= route_context.methods
+    return methods
 
 
 # starlette annotates HTTPException.detail as str, but FastAPI's subclass widens it to Any, so a route can raise one
@@ -475,6 +486,10 @@ class ExceptionHandler:
                 if name.lower() in _HEADERS_DESCRIBING_A_BODY:
                     continue
                 _ = response.headers.setdefault(name, value)  # the app's CORS headers win over the exception's
+        if exc.status_code == status.HTTP_405_METHOD_NOT_ALLOWED:
+            # the exception names the methods of only the first route that serves the path
+            methods = _methods_of_the_requested_path(app=self._app, request=request)
+            response.headers["Allow"] = ", ".join(sorted(methods))
         return response
 
     def register(self):

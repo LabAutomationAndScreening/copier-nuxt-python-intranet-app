@@ -1616,7 +1616,9 @@ def test_Given_separate_routes_serve_one_path__When_requested_with_a_method_none
     register_exception_handlers(shared_path_app)
     id_that_is_not_a_number = str(uuid4())
 
-    response = TestClient(shared_path_app).delete(_ROUTE_WITH_ONE_PATH_PARAMETER.format(thing_id=id_that_is_not_a_number))
+    response = TestClient(shared_path_app).delete(
+        _ROUTE_WITH_ONE_PATH_PARAMETER.format(thing_id=id_that_is_not_a_number)
+    )
 
     assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
     assert _allowed_methods(response.headers) == ["GET", "POST"]
