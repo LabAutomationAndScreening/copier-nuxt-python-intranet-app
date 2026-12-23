@@ -21,6 +21,7 @@ from fastapi import status
 from fastapi.dependencies.models import Dependant  # 'dependant' is FastAPI's term  # spellchecker:disable-line
 from fastapi.dependencies.utils import get_flat_params
 from fastapi.dependencies.utils import get_validation_alias
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
@@ -434,7 +435,7 @@ class ExceptionHandler:
         if isinstance(exc.detail, str):
             detail = exc.detail
         else:
-            detail = json.dumps(exc.detail)
+            detail = json.dumps(jsonable_encoder(exc.detail, sqlalchemy_safe=False))
         message = f"{exc.__class__.__name__} on {occurrence.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]"
         # A 4xx is an expected client-facing outcome: the status and detail say everything a traceback would, and a
         # client retrying one every few seconds would otherwise fill the rotated log files with identical tracebacks.
