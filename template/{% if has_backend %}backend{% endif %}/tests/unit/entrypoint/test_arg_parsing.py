@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 import uvicorn
 from backend_api import app_runner
+from backend_api.app_def import app
 from backend_api.entrypoint.cli import entrypoint
 from backend_api.jinja_constants import APP_NAME
 from backend_api.jinja_constants import DEFAULT_DEPLOYED_HOST
@@ -67,12 +68,13 @@ class TestCliArgParsing:
 
         assert self._built_config().log_level == expected_log_level.lower()
 
-    def test_Given_port_specified__Then_port_passed_to_uvicorn(self):
-        expected_port = random.randint(1000, 9999)
+    def test_Given_port_specified__Then_port_passed_to_uvicorn_and_stored_on_app_state(self):
+        expected_port = random.choice([port for port in range(1000, 10000) if port != DEPLOYED_PORT_NUMBER])
 
         self._run_entrypoint([f"--port={expected_port}"])
 
         assert self._built_config().port == expected_port
+        assert app.state.port == expected_port
 
     def test_Given_host_specified__Then_host_passed_to_uvicorn(self):
         expected_host = str(uuid4())
