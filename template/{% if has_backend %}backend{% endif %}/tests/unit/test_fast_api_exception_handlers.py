@@ -1610,9 +1610,9 @@ def test_When_a_websocket_route_raises_an_http_exception_before_accepting__Then_
 
 def test_Given_separate_routes_serve_one_path__When_requested_with_a_method_none_of_them_answers__Then_405_allows_every_method_of_that_path__and_none_of_a_path_that_only_looks_similar():
     shared_path_app = _app_with_a_route_leaving_its_422_to_fastapi()
-    shared_path_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)(_respond_with_nothing)
-    shared_path_app.post(_ROUTE_WITH_ONE_PATH_PARAMETER)(_respond_with_nothing)
-    shared_path_app.put(_ROUTE_WITH_ONE_PATH_PARAMETER.replace("}", ":int}"))(_respond_with_nothing)
+    _ = shared_path_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)(_respond_with_nothing)
+    _ = shared_path_app.post(_ROUTE_WITH_ONE_PATH_PARAMETER)(_respond_with_nothing)
+    _ = shared_path_app.put(_ROUTE_WITH_ONE_PATH_PARAMETER.replace("}", ":int}"))(_respond_with_nothing)
     register_exception_handlers(shared_path_app)
     id_that_is_not_a_number = str(uuid4())
 
@@ -1628,9 +1628,9 @@ def test_Given_a_mount_answers_a_405__When_an_app_route_has_the_path_left_after_
     path_in_the_mount = f"/{uuid4()}"
     mount_prefix = f"/{uuid4()}"
     mounting_app = _app_with_a_route_leaving_its_422_to_fastapi()
-    mounting_app.post(path_in_the_mount)(_respond_with_nothing)
+    _ = mounting_app.post(path_in_the_mount)(_respond_with_nothing)
     mounted_router = APIRouter()
-    mounted_router.get(path_in_the_mount)(_respond_with_nothing)
+    _ = mounted_router.get(path_in_the_mount)(_respond_with_nothing)
     mounting_app.mount(mount_prefix, mounted_router)
     register_exception_handlers(mounting_app)
 
@@ -1651,7 +1651,7 @@ def test_Given_a_route_raises_a_405_itself__When_another_route_serves_the_same_p
             status_code=status.HTTP_405_METHOD_NOT_ALLOWED, headers={"Allow": method_neither_route_answers}
         )
 
-    raising_app.post(path)(_respond_with_nothing)
+    _ = raising_app.post(path)(_respond_with_nothing)
     register_exception_handlers(raising_app)
 
     response = TestClient(raising_app).get(path)
@@ -1663,16 +1663,16 @@ def test_Given_a_route_raises_a_405_itself__When_another_route_serves_the_same_p
 def test_Given_the_app_an_included_router_and_a_nested_router_serve_one_path__When_requested_with_a_method_none_of_them_answers__Then_405_allows_every_method_of_that_path__and_none_of_the_same_path_under_another_prefix():
     path = f"{_ROUTER_PREFIX}{_NESTED_ROUTER_PREFIX}{_ROUTE_WITH_ONE_PATH_PARAMETER}"
     nested_router = APIRouter()
-    nested_router.get(_ROUTE_WITH_ONE_PATH_PARAMETER)(_respond_with_nothing)
+    _ = nested_router.get(_ROUTE_WITH_ONE_PATH_PARAMETER)(_respond_with_nothing)
     outer_router = APIRouter()
     outer_router.include_router(nested_router, prefix=_NESTED_ROUTER_PREFIX)
-    outer_router.post(f"{_NESTED_ROUTER_PREFIX}{_ROUTE_WITH_ONE_PATH_PARAMETER}")(_respond_with_nothing)
+    _ = outer_router.post(f"{_NESTED_ROUTER_PREFIX}{_ROUTE_WITH_ONE_PATH_PARAMETER}")(_respond_with_nothing)
     router_under_another_prefix = APIRouter()
-    router_under_another_prefix.patch(_ROUTE_WITH_ONE_PATH_PARAMETER)(_respond_with_nothing)
+    _ = router_under_another_prefix.patch(_ROUTE_WITH_ONE_PATH_PARAMETER)(_respond_with_nothing)
     including_app = _app_with_a_route_leaving_its_422_to_fastapi()
     including_app.include_router(outer_router, prefix=_ROUTER_PREFIX)
     including_app.include_router(router_under_another_prefix, prefix=_ROUTER_PREFIX)
-    including_app.put(path)(_respond_with_nothing)
+    _ = including_app.put(path)(_respond_with_nothing)
     register_exception_handlers(including_app)
 
     response = TestClient(including_app).delete(path.format(thing_id=uuid4()))
