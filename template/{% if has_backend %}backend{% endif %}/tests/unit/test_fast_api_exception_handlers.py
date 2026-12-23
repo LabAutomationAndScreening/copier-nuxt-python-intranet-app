@@ -1084,6 +1084,22 @@ class TestExceptionHandlers:
             _KEY_FASTAPI_LEAVES_OUT_BY_DEFAULT: values,
         }
 
+    def test_Given_route_raises_http_exception_with_non_ascii_text_in_a_non_string_detail__Then_detail_has_the_real_characters(
+        self,
+    ):
+        non_ascii_text = f"{random.randint(1, 100)} \N{GREEK SMALL LETTER MU}L"
+        expected_detail = {"volume": non_ascii_text}
+        _make_the_arbitrary_route_raise(
+            self.mocker,
+            HTTPException(status_code=random_error_status_code_http_status_names(), detail=expected_detail),
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        problem = ProblemDetails.model_validate(response.json())
+        assert non_ascii_text in problem.detail
+        assert json.loads(problem.detail) == expected_detail
+
     def test_Given_route_mocked_to_raise_an_http_exception_with_headers_describing_another_body_and_a_cors_header__Then_the_response_sends_none_of_those_values__and_sends_the_other_header(
         self,
     ):
