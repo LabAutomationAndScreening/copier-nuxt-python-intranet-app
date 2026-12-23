@@ -439,7 +439,10 @@ class ExceptionHandler:
             for name, value in exc.headers.items():
                 if name.lower() in _HEADERS_DESCRIBING_A_BODY:
                     continue
-                _ = response.headers.setdefault(name, value)  # the app's CORS headers win over the exception's
+                try:
+                    _ = response.headers.setdefault(name, value)  # the app's CORS headers win over the exception's
+                except UnicodeEncodeError:
+                    continue
         return response
 
     def register(self):
