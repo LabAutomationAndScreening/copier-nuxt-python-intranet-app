@@ -431,7 +431,8 @@ class ExceptionHandler:
         occurrence = _occurrence_of(request)
         # starlette annotates HTTPException.detail as str, but FastAPI's subclass widens it to Any, so a route
         # can raise one carrying a dict or list. RFC 9457 requires detail to be a string, and json.dumps keeps
-        # such a payload readable as JSON rather than rendering it as a Python repr.
+        # such a payload readable as JSON rather than rendering it as a Python repr. By default jsonable_encoder leaves
+        # out every key that starts with "_sa"; sqlalchemy_safe=False keeps them.
         if isinstance(exc.detail, str):
             detail = exc.detail
         else:
