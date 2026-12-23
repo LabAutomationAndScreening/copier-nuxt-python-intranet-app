@@ -89,9 +89,7 @@ def _random_server_error_status_code_above_500() -> int:
 
 
 def _random_status_code_forbidding_a_body() -> int:
-    return random.choice(
-        (status.HTTP_204_NO_CONTENT, status.HTTP_205_RESET_CONTENT, status.HTTP_304_NOT_MODIFIED)
-    )
+    return random.choice((status.HTTP_204_NO_CONTENT, status.HTTP_205_RESET_CONTENT, status.HTTP_304_NOT_MODIFIED))
 
 
 def _only_handler_log_record(caplog: pytest.LogCaptureFixture) -> logging.LogRecord:
