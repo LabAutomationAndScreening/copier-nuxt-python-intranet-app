@@ -210,6 +210,18 @@ def _short_single_line(msg: str, max_len: int = 2000) -> str:
     return escaped
 
 
+# starlette annotates HTTPException.detail as str, but FastAPI's subclass widens it to Any, so a route can raise one
+# carrying a dict or list. RFC 9457 requires detail to be a string, and JSON keeps such a payload readable where str()
+# would give a Python repr.
+def _detail_as_text(detail: object) -> str:
+    if isinstance(detail, str):
+        return detail
+    # by default jsonable_encoder leaves out every key that starts with "_sa"; sqlalchemy_safe=False keeps them
+    encoded = json.dumps(jsonable_encoder(detail, sqlalchemy_safe=False), ensure_ascii=False)
+    # UTF-8 can't encode a lone surrogate; backslashreplace writes it as \ud800, which is also its JSON escape
+    return encoded.encode("utf-8", errors="backslashreplace").decode("utf-8")
+
+
 @dataclass(frozen=True, kw_only=True)
 class _Occurrence:
     trace_id: str
@@ -429,16 +441,7 @@ class ExceptionHandler:
     def handle_http_exception(self, request: Request | WebSocket, exc: Exception) -> Response:
         assert isinstance(exc, HTTPException), f"Expected HTTPException, got {type(exc)}"
         occurrence = _occurrence_of(request)
-        # starlette annotates HTTPException.detail as str, but FastAPI's subclass widens it to Any, so a route
-        # can raise one carrying a dict or list. RFC 9457 requires detail to be a string, and json.dumps keeps
-        # such a payload readable as JSON rather than rendering it as a Python repr. By default jsonable_encoder leaves
-        # out every key that starts with "_sa"; sqlalchemy_safe=False keeps them.
-        if isinstance(exc.detail, str):
-            detail = exc.detail
-        else:
-            detail = json.dumps(jsonable_encoder(exc.detail, sqlalchemy_safe=False), ensure_ascii=False)
-            # UTF-8 can't encode a lone surrogate; backslashreplace writes it as \ud800, which is also its JSON escape
-            detail = detail.encode("utf-8", errors="backslashreplace").decode("utf-8")
+        detail = _detail_as_text(exc.detail)
         message = f"{exc.__class__.__name__} on {occurrence.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]"
         # A 4xx is an expected client-facing outcome: the status and detail say everything a traceback would, and a
         # client retrying one every few seconds would otherwise fill the rotated log files with identical tracebacks.
