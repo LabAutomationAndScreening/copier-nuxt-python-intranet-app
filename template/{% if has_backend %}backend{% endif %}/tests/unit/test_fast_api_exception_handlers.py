@@ -1448,7 +1448,7 @@ class TestGivenRouteMockedToRaiseHttpExceptionWhenRequested:
 
         assert problem.detail == expected_detail
         assert response.headers.get(other_header_name) == other_header_value
-        assert unsendable_name.lower() not in response.headers.keys()
+        assert unsendable_name.lower() not in list(response.headers)
         assert len(messages_naming_the_header) == 1
         assert repr(unsendable_value) in messages_naming_the_header[0]
         assert problem.trace_id in messages_naming_the_header[0]
