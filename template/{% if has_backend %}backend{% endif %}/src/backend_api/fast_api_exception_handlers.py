@@ -437,6 +437,8 @@ class ExceptionHandler:
             detail = exc.detail
         else:
             detail = json.dumps(jsonable_encoder(exc.detail, sqlalchemy_safe=False), ensure_ascii=False)
+            # UTF-8 can't encode a lone surrogate; backslashreplace writes it as \ud800, which is also its JSON escape
+            detail = detail.encode("utf-8", errors="backslashreplace").decode("utf-8")
         message = f"{exc.__class__.__name__} on {occurrence.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]"
         # A 4xx is an expected client-facing outcome: the status and detail say everything a traceback would, and a
         # client retrying one every few seconds would otherwise fill the rotated log files with identical tracebacks.
