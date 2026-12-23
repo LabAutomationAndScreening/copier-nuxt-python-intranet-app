@@ -384,7 +384,7 @@ _HEADERS_DESCRIBING_A_BODY = frozenset(
 )
 
 _SENDABLE_HEADER_NAME = re.compile(r"[-!#$%&'*+.^_`|~0-9A-Za-z]+")
-_SENDABLE_HEADER_VALUE = re.compile(r"[\t -~\x80-\xff]*")
+_SENDABLE_HEADER_VALUE = re.compile(r"(?![\t ])[\t -~\x80-\xff]*(?<![\t ])")
 
 
 class ExceptionHandler:
