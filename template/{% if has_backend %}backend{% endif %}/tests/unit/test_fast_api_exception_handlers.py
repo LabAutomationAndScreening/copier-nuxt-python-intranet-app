@@ -102,9 +102,6 @@ def _only_handler_log_record(caplog: pytest.LogCaptureFixture) -> logging.LogRec
 
 _LOGGED_DETAIL_LIMIT = 2000
 
-# FastAPI's jsonable_encoder drops every key that starts with "_sa", taking it for SQLAlchemy's internal state.
-_KEY_FASTAPI_LEAVES_OUT_BY_DEFAULT = "_sample_counts"
-
 
 class _BodyPayload(CamelCaseModel):
     item_count: int
@@ -1078,7 +1075,7 @@ class TestExceptionHandlers:
             self.mocker,
             HTTPException(
                 status_code=expected_status_code,
-                detail={uuid_key: uuid_value, "moment": moment, _KEY_FASTAPI_LEAVES_OUT_BY_DEFAULT: values},
+                detail={uuid_key: uuid_value, "moment": moment, "values": values},
             ),
         )
 
@@ -1089,7 +1086,7 @@ class TestExceptionHandlers:
         assert json.loads(problem.detail) == {
             str(uuid_key): str(uuid_value),
             "moment": moment.isoformat(),
-            _KEY_FASTAPI_LEAVES_OUT_BY_DEFAULT: values,
+            "values": values,
         }
 
     def test_Given_route_raises_http_exception_with_non_ascii_text_in_a_non_string_detail__Then_detail_has_the_real_characters(

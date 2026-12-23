@@ -233,8 +233,7 @@ def _methods_of_the_requested_path(*, app: FastAPI, request: Request | WebSocket
 def _detail_as_text(detail: object) -> str:
     if isinstance(detail, str):
         return detail
-    # by default jsonable_encoder leaves out every key that starts with "_sa"; sqlalchemy_safe=False keeps them
-    encoded = json.dumps(jsonable_encoder(detail, sqlalchemy_safe=False), ensure_ascii=False)
+    encoded = json.dumps(jsonable_encoder(detail), ensure_ascii=False)
     # UTF-8 can't encode a lone surrogate; backslashreplace writes it as \ud800, which is also its JSON escape
     return encoded.encode("utf-8", errors="backslashreplace").decode("utf-8")
 
