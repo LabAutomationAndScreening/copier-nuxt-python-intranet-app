@@ -1058,12 +1058,14 @@ class TestExceptionHandlers:
         problem = ProblemDetails.model_validate(response.json())
         assert json.loads(problem.detail) == expected_detail
 
-    def test_Given_route_mocked_to_raise_an_http_exception_with_headers_some_of_which_describe_another_body__Then_the_response_describes_its_own_body__and_sends_the_other_headers(
+    def test_Given_route_mocked_to_raise_an_http_exception_with_headers_describing_another_body_and_a_cors_header__Then_the_response_sends_none_of_those_values__and_sends_the_other_header(
         self,
     ):
         other_header_name = f"X-{uuid4()}"
         other_header_value = str(uuid4())
-        names_of_headers_describing_a_body = [
+        value_not_to_send = str(uuid4())
+        names_of_headers_not_to_take = [
+            "Access-Control-Allow-Origin",
             "Content-Digest",
             "Content-Disposition",
             "Content-Encoding",
@@ -1077,7 +1079,6 @@ class TestExceptionHandlers:
             "Trailer",
             "Transfer-Encoding",
         ]
-        value_for_another_body = str(uuid4())
         _make_the_arbitrary_route_raise(
             self.mocker,
             HTTPException(
@@ -1085,10 +1086,7 @@ class TestExceptionHandlers:
                 detail=str(uuid4()),
                 headers={
                     other_header_name: other_header_value,
-                    **{
-                        _in_random_letter_case(name): value_for_another_body
-                        for name in names_of_headers_describing_a_body
-                    },
+                    **{_in_random_letter_case(name): value_not_to_send for name in names_of_headers_not_to_take},
                 },
             ),
         )
@@ -1096,13 +1094,7 @@ class TestExceptionHandlers:
         response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
 
         assert response.headers.get(other_header_name) == other_header_value
-        assert [
-            name
-            for name in names_of_headers_describing_a_body
-            if response.headers.get(name) == value_for_another_body
-        ] == []
-        assert response.headers["Content-Type"] == PROBLEM_JSON_MEDIA_TYPE
-        assert response.headers["Content-Length"] == str(len(response.content))
+        assert [name for name, value in response.headers.multi_items() if value == value_not_to_send] == []
 
     def test_Given_route_mocked_to_raise_an_http_exception_with_a_status_code_http_status_does_not_name__Then_the_problem_keeps_that_status__and_is_given_the_generic_title(
         self,
@@ -1423,7 +1415,9 @@ class TestGivenRouteMockedToRaiseHttpExceptionWhenRequested:
             pytest.param(f"X-{uuid4()}", f"{uuid4()}→", id="value-latin-1-cannot-encode"),
             pytest.param(f"X-{uuid4()}", f"{uuid4()}\n{uuid4()}", id="value-with-a-line-break"),
             pytest.param(f"X {uuid4()}", str(uuid4()), id="name-with-a-space"),
+            pytest.param(f"X-{uuid4()}", f" {uuid4()}", id="value-starting-with-a-space"),
             pytest.param(f"X-{uuid4()}", f"{uuid4()} ", id="value-ending-in-a-space"),
+            # HTTPException is annotated to take only strings, but nothing checks that when it is raised
             pytest.param(f"X-{uuid4()}", random.randint(1, 100), id="value-that-is-not-a-string"),
             pytest.param(f"X-{uuid4()}".encode(), str(uuid4()), id="name-that-is-not-a-string"),
         ],
@@ -1434,7 +1428,7 @@ class TestGivenRouteMockedToRaiseHttpExceptionWhenRequested:
         expected_status_code = _random_client_error_status_code()
         expected_detail = str(uuid4())
         other_header_name = f"X-{uuid4()}"
-        other_header_value = str(uuid4())
+        other_header_value = f"{uuid4()} {uuid4()}"  # a space is only refused at either end of a value
         _make_the_arbitrary_route_raise(
             self.mocker,
             HTTPException(

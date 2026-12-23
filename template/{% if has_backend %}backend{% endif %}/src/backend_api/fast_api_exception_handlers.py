@@ -383,19 +383,18 @@ _HEADERS_DESCRIBING_A_BODY = frozenset(
     }
 )
 
+# What RFC 9110 allows in a header, limited to what Starlette can encode (latin-1). uvicorn breaks off the whole response
+# over a header that isn't allowed, so the client would lose the problem too.
 _SENDABLE_HEADER_NAME = re.compile(r"[-!#$%&'*+.^_`|~0-9A-Za-z]+")
 _SENDABLE_HEADER_VALUE = re.compile(r"(?![\t ])[\t -~\x80-\xff]*(?<![\t ])")
 
 
 def _can_be_sent(*, name: object, value: object) -> bool:
-    if not isinstance(name, str):
-        return False
-    if _SENDABLE_HEADER_NAME.fullmatch(name) is None:
-        return False
-    if not isinstance(value, str):
-        return False
-    if _SENDABLE_HEADER_VALUE.fullmatch(value) is None:
-        return False
+    for text, sendable in ((name, _SENDABLE_HEADER_NAME), (value, _SENDABLE_HEADER_VALUE)):
+        if not isinstance(text, str):
+            return False
+        if sendable.fullmatch(text) is None:
+            return False
     return True
 
 
