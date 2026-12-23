@@ -28,6 +28,7 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from fastapi.routing import RouteContext
 from fastapi.routing import iter_route_contexts
+from fastapi.utils import is_body_allowed_for_status_code
 from pydantic import MISSING
 from pydantic import BaseModel
 from pydantic import ConfigDict
@@ -424,7 +425,7 @@ class ExceptionHandler:
         # TODO: consider if more dynamic headers would need to be used for some complex CORS setups
         self._cors_headers = generator.simple_headers
 
-    def handle_http_exception(self, request: Request | WebSocket, exc: Exception) -> JSONResponse:
+    def handle_http_exception(self, request: Request | WebSocket, exc: Exception) -> Response:
         assert isinstance(exc, HTTPException), f"Expected HTTPException, got {type(exc)}"
         occurrence = _occurrence_of(request)
         # starlette annotates HTTPException.detail as str, but FastAPI's subclass widens it to Any, so a route
@@ -454,7 +455,10 @@ class ExceptionHandler:
             occurrence=occurrence,
             exc_type=exc.__class__.__name__,
         )
-        response = self._json_response(listing_its_validation_issues(problem))
+        if is_body_allowed_for_status_code(exc.status_code):
+            response = self._json_response(listing_its_validation_issues(problem))
+        else:
+            response = Response(status_code=exc.status_code, headers=self._cors_headers)
         if exc.headers is not None:
             for name, value in exc.headers.items():
                 if not _can_be_sent(name=name, value=value):
