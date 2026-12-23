@@ -1015,7 +1015,7 @@ class TestExceptionHandlers:
         assert _validation_issue_wire_name("location") in issue_keys
         assert _validation_issue_wire_name("pointer") not in issue_keys
 
-    def test_Given_calling_route_that_triggers_http_error__Then_uuid_in_log_and_response_and_response_contains_details_and_cors_headers(
+    def test_Given_calling_route_that_triggers_http_error__Then_uuid_in_log_and_response_and_response_contains_details_and_cors_headers_and_the_method_the_route_allows(
         self,
     ):
         response = self.client.request(_METHOD_THE_ARBITRARY_ROUTE_DOES_NOT_ANSWER, _ARBITRARY_ROUTE)
@@ -1029,6 +1029,7 @@ class TestExceptionHandlers:
         assert response.headers["Content-Type"] == "application/problem+json"
         assert "Access-Control-Allow-Origin" in response.headers
         assert "Access-Control-Allow-Credentials" in response.headers
+        assert response.headers.get("Allow") == _ARBITRARY_ROUTE_METHOD
         assert problem.type == "about:blank"
         assert problem.title == HTTPStatus(status.HTTP_405_METHOD_NOT_ALLOWED).phrase
         assert problem.status == status.HTTP_405_METHOD_NOT_ALLOWED
