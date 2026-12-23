@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from collections.abc import Awaitable
 from collections.abc import Callable
 from collections.abc import Mapping
@@ -382,6 +383,8 @@ _HEADERS_DESCRIBING_A_BODY = frozenset(
     }
 )
 
+_SENDABLE_HEADER_VALUE = re.compile(r"[\t -~\x80-\xff]*")
+
 
 class ExceptionHandler:
     def __init__(self, app: FastAPI):
@@ -438,6 +441,8 @@ class ExceptionHandler:
         if exc.headers is not None:
             for name, value in exc.headers.items():
                 if name.lower() in _HEADERS_DESCRIBING_A_BODY:
+                    continue
+                if _SENDABLE_HEADER_VALUE.fullmatch(value) is None:
                     continue
                 try:
                     _ = response.headers.setdefault(name, value)  # the app's CORS headers win over the exception's
