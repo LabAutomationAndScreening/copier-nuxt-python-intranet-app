@@ -66,6 +66,10 @@ def _make_the_arbitrary_route_raise(mocker: MockerFixture, side_effect: Exceptio
     )
 
 
+def _in_random_letter_case(text: str) -> str:
+    return "".join(random.choice((char.lower(), char.upper())) for char in text)
+
+
 def _random_client_error_status_code() -> int:
     return random.choice(
         (
@@ -1059,6 +1063,21 @@ class TestExceptionHandlers:
     ):
         other_header_name = f"X-{uuid4()}"
         other_header_value = str(uuid4())
+        names_of_headers_describing_a_body = [
+            "Content-Digest",
+            "Content-Disposition",
+            "Content-Encoding",
+            "Content-Language",
+            "Content-Length",
+            "Content-Location",
+            "Content-MD5",
+            "Content-Type",
+            "Digest",
+            "Repr-Digest",
+            "Trailer",
+            "Transfer-Encoding",
+        ]
+        value_for_another_body = str(uuid4())
         _make_the_arbitrary_route_raise(
             self.mocker,
             HTTPException(
@@ -1066,8 +1085,10 @@ class TestExceptionHandlers:
                 detail=str(uuid4()),
                 headers={
                     other_header_name: other_header_value,
-                    "Content-Type": "text/html",
-                    "Content-Length": "0",
+                    **{
+                        _in_random_letter_case(name): value_for_another_body
+                        for name in names_of_headers_describing_a_body
+                    },
                 },
             ),
         )
@@ -1075,6 +1096,11 @@ class TestExceptionHandlers:
         response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
 
         assert response.headers.get(other_header_name) == other_header_value
+        assert [
+            name
+            for name in names_of_headers_describing_a_body
+            if response.headers.get(name) == value_for_another_body
+        ] == []
         assert response.headers["Content-Type"] == PROBLEM_JSON_MEDIA_TYPE
         assert response.headers["Content-Length"] == str(len(response.content))
 
