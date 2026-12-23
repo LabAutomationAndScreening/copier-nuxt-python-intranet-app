@@ -1425,6 +1425,7 @@ class TestGivenRouteMockedToRaiseHttpExceptionWhenRequested:
             pytest.param(f"X {uuid4()}", str(uuid4()), id="name-with-a-space"),
             pytest.param(f"X-{uuid4()}", f"{uuid4()} ", id="value-ending-in-a-space"),
             pytest.param(f"X-{uuid4()}", random.randint(1, 100), id="value-that-is-not-a-string"),
+            pytest.param(f"X-{uuid4()}".encode(), str(uuid4()), id="name-that-is-not-a-string"),
         ],
     )
     def test_Given_an_exception_with_a_header_that_cannot_be_sent__Then_the_problem_keeps_its_status_and_detail__and_only_that_header_is_left_out__and_one_log_line_names_it(
