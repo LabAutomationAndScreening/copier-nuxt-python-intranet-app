@@ -1054,6 +1054,30 @@ class TestExceptionHandlers:
         problem = ProblemDetails.model_validate(response.json())
         assert json.loads(problem.detail) == expected_detail
 
+    def test_Given_route_mocked_to_raise_an_http_exception_with_headers_some_of_which_describe_another_body__Then_the_response_describes_its_own_body__and_sends_the_other_headers(
+        self,
+    ):
+        other_header_name = f"X-{uuid4()}"
+        other_header_value = str(uuid4())
+        _make_the_arbitrary_route_raise(
+            self.mocker,
+            HTTPException(
+                status_code=random_error_status_code_http_status_names(),
+                detail=str(uuid4()),
+                headers={
+                    other_header_name: other_header_value,
+                    "Content-Type": "text/html",
+                    "Content-Length": "0",
+                },
+            ),
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert response.headers.get(other_header_name) == other_header_value
+        assert response.headers["Content-Type"] == PROBLEM_JSON_MEDIA_TYPE
+        assert response.headers["Content-Length"] == str(len(response.content))
+
     def test_Given_route_mocked_to_raise_an_http_exception_with_a_status_code_http_status_does_not_name__Then_the_problem_keeps_that_status__and_is_given_the_generic_title(
         self,
     ):
