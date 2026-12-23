@@ -1449,7 +1449,7 @@ class TestGivenRouteMockedToRaiseHttpExceptionWhenRequested:
 
         assert problem.detail == expected_detail
         assert response.headers.get(other_header_name) == other_header_value
-        assert unsendable_value not in response.headers.values()
+        assert unsendable_name.lower() not in response.headers.keys()
 
 
 def test_When_a_body_with_more_than_one_invalid_value_is_sent__Then_one_warning_line_without_traceback_naming_request_status_trace_id_and_every_invalid_value(
