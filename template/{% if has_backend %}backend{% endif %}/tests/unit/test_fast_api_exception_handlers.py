@@ -1159,6 +1159,23 @@ class TestExceptionHandlers:
         assert response.headers.get(other_header_name) == other_header_value
         assert [name for name, value in response.headers.multi_items() if value == value_not_to_send] == []
 
+    def test_Given_route_mocked_to_raise_an_http_exception_with_one_header_twice__Then_the_response_sends_both_values(
+        self,
+    ):
+        header_name = f"X-{uuid4()}"
+        first_value, second_value = str(uuid4()), str(uuid4())
+        _make_the_arbitrary_route_raise(
+            self.mocker,
+            HTTPException(
+                status_code=random_error_status_code_http_status_names(),
+                headers={header_name.upper(): first_value, header_name.lower(): second_value},
+            ),
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert response.headers.get_list(header_name) == [first_value, second_value]
+
     def test_Given_route_mocked_to_raise_an_http_exception_with_a_status_that_forbids_a_body__Then_the_response_has_no_body_or_content_type__and_sends_the_headers_not_describing_a_body(
         self,
     ):
@@ -1568,6 +1585,35 @@ def test_When_a_body_with_more_than_one_invalid_value_is_sent__Then_one_warning_
     assert first_invalid_value in message
     assert second_invalid_value in message
     assert message.isprintable()
+
+
+def test_Given_an_app_that_allows_one_origin_and_no_credentials__When_a_route_raises_an_http_exception_with_cors_headers_for_a_request_from_another_origin__Then_the_response_sends_no_cors_header__and_sends_the_other_header():
+    path = f"/{uuid4()}"
+    other_header_name = f"X-{uuid4()}"
+    other_header_value = str(uuid4())
+    app_with_one_origin = FastAPI()
+    app_with_one_origin.add_middleware(
+        CORSMiddleware, allow_origins=[f"https://{uuid4()}.example"], allow_credentials=False
+    )
+
+    @app_with_one_origin.get(path)
+    def refuse() -> None:
+        raise HTTPException(
+            status_code=random_error_status_code_http_status_names(),
+            headers={
+                other_header_name: other_header_value,
+                _in_random_letter_case("Access-Control-Allow-Origin"): "*",
+                _in_random_letter_case("Access-Control-Allow-Credentials"): "true",
+                _in_random_letter_case(f"Access-Control-{uuid4()}"): str(uuid4()),
+            },
+        )
+
+    register_exception_handlers(app_with_one_origin)
+
+    response = TestClient(app_with_one_origin).get(path, headers={"Origin": f"https://{uuid4()}.example"})
+
+    assert response.headers.get(other_header_name) == other_header_value
+    assert [name for name in response.headers if name.lower().startswith("access-control-")] == []
 
 
 def test_When_a_websocket_route_raises_an_http_exception_before_accepting__Then_the_client_is_refused_with_its_status_problem_and_headers__and_one_log_line_names_the_route_and_trace_id(

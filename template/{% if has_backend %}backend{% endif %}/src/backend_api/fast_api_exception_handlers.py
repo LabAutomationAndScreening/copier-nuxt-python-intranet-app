@@ -490,9 +490,12 @@ class ExceptionHandler:
                         f"{message} left out a header whose name or value HTTP doesn't allow: {_short_single_line(repr(name))}"
                     )
                     continue
-                if name.lower() in _HEADERS_DESCRIBING_A_BODY:
+                name_in_lower_case = name.lower()
+                if name_in_lower_case.startswith("access-control-"):
+                    continue  # only the app's own CORS setup decides which origins can read a response
+                if name_in_lower_case in _HEADERS_DESCRIBING_A_BODY:
                     continue
-                _ = response.headers.setdefault(name, value)  # the app's CORS headers win over the exception's
+                response.headers.append(name, value)
         if exc.status_code == status.HTTP_405_METHOD_NOT_ALLOWED:
             # Starlette names the methods of only the first route that serves the path. The set is empty when the
             # exception came from inside a route or mount instead, and then the Allow it was raised with stays.
