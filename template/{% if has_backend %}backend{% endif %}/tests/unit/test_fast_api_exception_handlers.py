@@ -1744,12 +1744,12 @@ def test_When_a_websocket_route_raises_an_http_exception_before_accepting__Then_
 
 
 def test_Given_separate_routes_serve_one_path__When_requested_with_a_method_none_of_them_answers__Then_405_allows_every_method_of_that_path__and_none_of_a_path_that_only_looks_similar():
+    id_that_is_not_a_number = str(uuid4())
     shared_path_app = _app_with_a_route_leaving_its_422_to_fastapi()
     _ = shared_path_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)(_respond_with_nothing)
     _ = shared_path_app.post(_ROUTE_WITH_ONE_PATH_PARAMETER)(_respond_with_nothing)
     _ = shared_path_app.put(_ROUTE_WITH_ONE_PATH_PARAMETER.replace("}", ":int}"))(_respond_with_nothing)
     register_exception_handlers(shared_path_app)
-    id_that_is_not_a_number = str(uuid4())
 
     response = TestClient(shared_path_app).delete(
         _ROUTE_WITH_ONE_PATH_PARAMETER.format(thing_id=id_that_is_not_a_number)
