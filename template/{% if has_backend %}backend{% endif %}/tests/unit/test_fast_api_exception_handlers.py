@@ -1190,7 +1190,11 @@ class TestExceptionHandlers:
             self.mocker,
             HTTPException(
                 status_code=expected_status_code,
-                headers={header_name: header_value, "Content-Length": length_of_another_body},
+                headers={
+                    header_name: header_value,
+                    "Content-Length": length_of_another_body,
+                    "Content-Type": f"text/{uuid4()}",
+                },
             ),
         )
 
