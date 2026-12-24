@@ -444,6 +444,22 @@ def _can_be_sent(*, name: object, value: object) -> bool:
     return True
 
 
+def _add_exception_headers(headers: Mapping[str, str], *, response: Response, log_prefix: str) -> None:
+    for name, value in headers.items():
+        if not _can_be_sent(name=name, value=value):
+            # the value could be a secret, such as a malformed cookie, so only the name is logged
+            logger.warning(
+                f"{log_prefix} left out a header whose name or value HTTP doesn't allow: {_short_single_line(repr(name))}"
+            )
+            continue
+        name_in_lower_case = name.lower()
+        if name_in_lower_case.startswith("access-control-"):
+            continue  # only the app's own CORS setup decides which origins can read a response
+        if name_in_lower_case in _HEADERS_THAT_ONLY_HOLD_FOR_ANOTHER_RESPONSE:
+            continue
+        response.headers.append(name, value)
+
+
 class ExceptionHandler:
     def __init__(self, app: FastAPI):
         super().__init__()
@@ -494,19 +510,7 @@ class ExceptionHandler:
         else:
             response = Response(status_code=exc.status_code, headers=self._cors_headers)
         if exc.headers is not None:
-            for name, value in exc.headers.items():
-                if not _can_be_sent(name=name, value=value):
-                    # the value could be a secret, such as a malformed cookie, so only the name is logged
-                    logger.warning(
-                        f"{message} left out a header whose name or value HTTP doesn't allow: {_short_single_line(repr(name))}"
-                    )
-                    continue
-                name_in_lower_case = name.lower()
-                if name_in_lower_case.startswith("access-control-"):
-                    continue  # only the app's own CORS setup decides which origins can read a response
-                if name_in_lower_case in _HEADERS_THAT_ONLY_HOLD_FOR_ANOTHER_RESPONSE:
-                    continue
-                response.headers.append(name, value)
+            _add_exception_headers(exc.headers, response=response, log_prefix=message)
         if exc.status_code == status.HTTP_405_METHOD_NOT_ALLOWED:
             # Starlette names the methods of only the first route that serves the path. The set is empty when the
             # exception came from inside a route or mount instead, and then the Allow it was raised with stays.
