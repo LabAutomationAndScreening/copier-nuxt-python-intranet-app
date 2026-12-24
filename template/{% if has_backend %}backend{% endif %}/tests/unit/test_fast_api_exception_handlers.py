@@ -3,6 +3,7 @@ import logging
 import random
 from collections.abc import Callable
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC
 from datetime import datetime
 from enum import Enum
@@ -113,6 +114,17 @@ class _WithNothingToEncode:
 
 class _WithAUuidValue(Enum):
     MEMBER = uuid4()
+
+
+@dataclass
+class _Dataclass:
+    pass
+
+
+def _detail_that_contains_itself() -> dict[str, object]:
+    detail: dict[str, object] = {}
+    detail[str(uuid4())] = detail
+    return detail
 
 
 class _BodyPayload(CamelCaseModel):
@@ -1138,6 +1150,8 @@ class TestExceptionHandlers:
             pytest.param({str(uuid4()): _WithNothingToEncode()}, id="object-without-a-dict"),
             pytest.param({(str(uuid4()), str(uuid4())): str(uuid4())}, id="tuple-as-a-key"),
             pytest.param({str(uuid4()): _WithAUuidValue.MEMBER}, id="enum-whose-value-json-cannot-encode"),
+            pytest.param({str(uuid4()): _Dataclass}, id="dataclass-itself-not-an-instance"),
+            pytest.param(_detail_that_contains_itself(), id="contains-itself"),
         ],
     )
     def test_Given_route_raises_http_exception_with_a_detail_fastapi_cannot_encode__Then_the_problem_keeps_its_status__and_its_detail_is_the_repr(
