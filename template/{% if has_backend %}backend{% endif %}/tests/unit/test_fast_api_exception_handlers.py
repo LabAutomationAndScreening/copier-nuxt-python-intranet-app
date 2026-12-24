@@ -3,6 +3,11 @@ import logging
 import random
 from collections.abc import Callable
 from collections.abc import Mapping
+from dataclasses import dataclass
+from dataclasses import field
+from datetime import UTC
+from datetime import datetime
+from enum import Enum
 from http import HTTPStatus
 from typing import Annotated
 from typing import NoReturn
@@ -45,6 +50,7 @@ from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import JsonValue
 from pytest_mock import MockerFixture
+from starlette.testclient import WebSocketDenialResponse
 
 from .spy_helpers import logged_message
 from .status_code_helpers import random_error_status_code_http_status_does_not_name
@@ -66,6 +72,10 @@ def _make_the_arbitrary_route_raise(mocker: MockerFixture, side_effect: Exceptio
     )
 
 
+def _in_random_letter_case(text: str) -> str:
+    return "".join(random.choice((char.lower(), char.upper())) for char in text)
+
+
 def _random_client_error_status_code() -> int:
     return random.choice(
         (
@@ -83,6 +93,10 @@ def _random_server_error_status_code_above_500() -> int:
     )
 
 
+def _random_status_code_forbidding_a_body() -> int:
+    return random.choice((status.HTTP_204_NO_CONTENT, status.HTTP_205_RESET_CONTENT, status.HTTP_304_NOT_MODIFIED))
+
+
 def _only_handler_log_record(caplog: pytest.LogCaptureFixture) -> logging.LogRecord:
     records = [record for record in caplog.records if record.name == fast_api_exception_handlers.__name__]
     assert len(records) == 1
@@ -90,6 +104,33 @@ def _only_handler_log_record(caplog: pytest.LogCaptureFixture) -> logging.LogRec
 
 
 _LOGGED_DETAIL_LIMIT = 2000
+
+# json.loads accepts one from a client, but UTF-8 has no encoding for it
+_LONE_SURROGATE = "\ud800"
+
+
+class _WithNothingToEncode:
+    __slots__ = ()
+
+
+class _WithAUuidValue(Enum):
+    MEMBER = uuid4()
+
+
+@dataclass
+class _Dataclass:
+    pass
+
+
+@dataclass
+class _DataclassWithAnUnsetField:
+    never_set: int = field(init=False)
+
+
+def _detail_that_contains_itself() -> dict[str, object]:
+    detail: dict[str, object] = {}
+    detail[str(uuid4())] = detail
+    return detail
 
 
 class _BodyPayload(CamelCaseModel):
@@ -100,6 +141,18 @@ class _BodyPayload(CamelCaseModel):
 
 # The path and method are arbitrary: any route that takes a JSON body works, and the app's own routes have none.
 _BODY_ROUTE = "/items"
+
+
+def _respond_with_nothing() -> None:
+    return None
+
+
+def _allowed_methods(headers: Mapping[str, str]) -> list[str]:
+    return sorted(headers["Allow"].split(", "))
+
+
+# Arbitrary: any path works.
+_WEBSOCKET_ROUTE = "/live"
 
 
 def _wire_name(field_name: str) -> str:
@@ -166,8 +219,7 @@ def _responses_fastapi_generates(app: FastAPI, *, path: str) -> dict[str, JsonVa
     return responses
 
 
-# Arbitrary in every respect: any path with a single parameter, and any method (the tests use GET, and POST for a
-# route that also takes a body), works.
+# Arbitrary in every respect: any path with a single parameter, and any method, works.
 _ROUTE_WITH_ONE_PATH_PARAMETER = "/things/{thing_id}"
 
 
@@ -1015,7 +1067,7 @@ class TestExceptionHandlers:
         assert _validation_issue_wire_name("location") in issue_keys
         assert _validation_issue_wire_name("pointer") not in issue_keys
 
-    def test_Given_calling_route_that_triggers_http_error__Then_uuid_in_log_and_response_and_response_contains_details_and_cors_headers(
+    def test_Given_calling_route_that_triggers_http_error__Then_uuid_in_log_and_response_and_response_contains_details_and_cors_headers_and_the_method_the_route_allows(
         self,
     ):
         response = self.client.request(_METHOD_THE_ARBITRARY_ROUTE_DOES_NOT_ANSWER, _ARBITRARY_ROUTE)
@@ -1029,6 +1081,7 @@ class TestExceptionHandlers:
         assert response.headers["Content-Type"] == "application/problem+json"
         assert "Access-Control-Allow-Origin" in response.headers
         assert "Access-Control-Allow-Credentials" in response.headers
+        assert response.headers.get("Allow") == _ARBITRARY_ROUTE_METHOD
         assert problem.type == "about:blank"
         assert problem.title == HTTPStatus(status.HTTP_405_METHOD_NOT_ALLOWED).phrase
         assert problem.status == status.HTTP_405_METHOD_NOT_ALLOWED
@@ -1040,9 +1093,52 @@ class TestExceptionHandlers:
         assert _METHOD_THE_ARBITRARY_ROUTE_DOES_NOT_ANSWER in log_message
         assert _ARBITRARY_ROUTE in log_message
 
-    def test_Given_route_raises_http_exception_with_a_non_string_detail__Then_detail_is_json_encoded(self):
+    def test_Given_route_raises_http_exception_with_a_detail_holding_values_plain_json_cannot_encode__Then_detail_is_json_encoded(
+        self,
+    ):
         expected_status_code = random_error_status_code_http_status_names()
-        expected_detail = {"field": str(uuid4()), "values": [random.randint(1, 100), random.randint(1, 100)]}
+        uuid_key, uuid_value = uuid4(), uuid4()
+        moment = datetime.now(tz=UTC)
+        already_valid_json = [random.randint(1, 100), random.randint(1, 100)]
+        _make_the_arbitrary_route_raise(
+            self.mocker,
+            HTTPException(
+                status_code=expected_status_code,
+                detail={uuid_key: uuid_value, "moment": moment, "already_valid_json": already_valid_json},
+            ),
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert response.status_code == expected_status_code
+        problem = ProblemDetails.model_validate(response.json())
+        assert json.loads(problem.detail) == {
+            str(uuid_key): str(uuid_value),
+            "moment": moment.isoformat(),
+            "already_valid_json": already_valid_json,
+        }
+
+    def test_Given_route_raises_http_exception_with_non_ascii_text_in_a_non_string_detail__Then_detail_has_the_real_characters(
+        self,
+    ):
+        non_ascii_text = f"{random.randint(1, 100)} \N{GREEK SMALL LETTER MU}L"
+        expected_detail = {"volume": non_ascii_text}
+        _make_the_arbitrary_route_raise(
+            self.mocker,
+            HTTPException(status_code=random_error_status_code_http_status_names(), detail=expected_detail),
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        problem = ProblemDetails.model_validate(response.json())
+        assert non_ascii_text in problem.detail
+        assert json.loads(problem.detail) == expected_detail
+
+    def test_Given_route_raises_http_exception_with_text_utf_8_cannot_encode_in_a_non_string_detail__Then_detail_is_json_encoded(
+        self,
+    ):
+        expected_status_code = random_error_status_code_http_status_names()
+        expected_detail = {"name": f"{uuid4()}{_LONE_SURROGATE}"}
         _make_the_arbitrary_route_raise(
             self.mocker, HTTPException(status_code=expected_status_code, detail=expected_detail)
         )
@@ -1052,6 +1148,174 @@ class TestExceptionHandlers:
         assert response.status_code == expected_status_code
         problem = ProblemDetails.model_validate(response.json())
         assert json.loads(problem.detail) == expected_detail
+
+    @pytest.mark.parametrize(
+        "detail",
+        [
+            pytest.param({str(uuid4()): b"\xff"}, id="bytes-that-are-not-utf-8"),
+            pytest.param({str(uuid4()): _WithNothingToEncode()}, id="object-without-a-dict"),
+            pytest.param({(str(uuid4()), str(uuid4())): str(uuid4())}, id="tuple-as-a-key"),
+            pytest.param({str(uuid4()): _WithAUuidValue.MEMBER}, id="enum-whose-value-json-cannot-encode"),
+            pytest.param({str(uuid4()): _Dataclass}, id="dataclass-itself-not-an-instance"),
+            pytest.param(_detail_that_contains_itself(), id="contains-itself"),
+        ],
+    )
+    def test_Given_route_raises_http_exception_with_a_detail_fastapi_cannot_encode__Then_the_problem_keeps_its_status__and_its_detail_is_the_repr(
+        self, detail: object
+    ):
+        expected_status_code = random_error_status_code_http_status_names()
+        _make_the_arbitrary_route_raise(self.mocker, HTTPException(status_code=expected_status_code, detail=detail))
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert response.status_code == expected_status_code
+        problem = ProblemDetails.model_validate(response.json())
+        assert problem.detail == repr(detail)
+
+    def test_Given_route_raises_http_exception_with_a_detail_whose_repr_fails_too__Then_the_problem_keeps_its_status__and_its_detail_names_the_type(
+        self,
+    ):
+        expected_status_code = random_error_status_code_http_status_names()
+        detail = _DataclassWithAnUnsetField()
+        with pytest.raises(AttributeError, match="never_set"):
+            _ = repr(detail)
+        _make_the_arbitrary_route_raise(self.mocker, HTTPException(status_code=expected_status_code, detail=detail))
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert response.status_code == expected_status_code
+        problem = ProblemDetails.model_validate(response.json())
+        assert _DataclassWithAnUnsetField.__name__ in problem.detail
+
+    def test_Given_route_raises_http_exception_with_a_detail_holding_an_exception__Then_the_detail_has_its_message(
+        self,
+    ):
+        key = str(uuid4())
+        expected_message = str(uuid4())
+        _make_the_arbitrary_route_raise(
+            self.mocker,
+            HTTPException(
+                status_code=random_error_status_code_http_status_names(), detail={key: ValueError(expected_message)}
+            ),
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        problem = ProblemDetails.model_validate(response.json())
+        assert json.loads(problem.detail) == {key: expected_message}
+
+    def test_Given_route_raises_http_exception_with_text_utf_8_cannot_encode_as_its_detail__Then_the_problem_keeps_its_status_and_detail(
+        self,
+    ):
+        expected_status_code = random_error_status_code_http_status_names()
+        expected_detail = f"{uuid4()}{_LONE_SURROGATE}"
+        _make_the_arbitrary_route_raise(
+            self.mocker, HTTPException(status_code=expected_status_code, detail=expected_detail)
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert response.status_code == expected_status_code
+        problem = ProblemDetails.model_validate(response.json())
+        assert problem.detail == expected_detail
+
+    def test_Given_route_mocked_to_raise_an_http_exception_with_headers_that_only_hold_for_another_response_and_a_cors_header__Then_the_response_sends_none_of_those_values__and_sends_the_other_header(
+        self,
+    ):
+        other_header_name = f"X-{uuid4()}"
+        other_header_value = str(uuid4())
+        value_not_to_send = str(uuid4())
+        names_of_headers_not_to_take = [
+            "Access-Control-Allow-Origin",
+            "Connection",
+            "Content-Digest",
+            "Content-Disposition",
+            "Content-Encoding",
+            "Content-Language",
+            "Content-Length",
+            "Content-MD5",
+            "Content-Type",
+            "Date",
+            "Digest",
+            "Keep-Alive",
+            "Repr-Digest",
+            "Server",
+            "Trailer",
+            "Transfer-Encoding",
+        ]
+        _make_the_arbitrary_route_raise(
+            self.mocker,
+            HTTPException(
+                status_code=random_error_status_code_http_status_names(),
+                detail=str(uuid4()),
+                headers={
+                    other_header_name: other_header_value,
+                    **{_in_random_letter_case(name): value_not_to_send for name in names_of_headers_not_to_take},
+                },
+            ),
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert response.headers.get(other_header_name) == other_header_value
+        assert [name for name, value in response.headers.multi_items() if value == value_not_to_send] == []
+
+    def test_Given_route_mocked_to_raise_an_http_exception_with_one_header_twice__Then_the_response_sends_both_values(
+        self,
+    ):
+        header_name = f"X-{uuid4()}"
+        first_value, second_value = str(uuid4()), str(uuid4())
+        _make_the_arbitrary_route_raise(
+            self.mocker,
+            HTTPException(
+                status_code=random_error_status_code_http_status_names(),
+                headers={header_name.upper(): first_value, header_name.lower(): second_value},
+            ),
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert response.headers.get_list(header_name) == [first_value, second_value]
+
+    def test_Given_route_mocked_to_raise_an_http_exception_with_a_status_that_forbids_a_body__Then_the_response_has_no_body_or_content_type__and_sends_the_headers_not_describing_a_body(
+        self,
+    ):
+        expected_status_code = _random_status_code_forbidding_a_body()
+        header_name = f"X-{uuid4()}"
+        header_value = str(uuid4())
+        length_of_another_body = str(random.randint(1, 1000))
+        _make_the_arbitrary_route_raise(
+            self.mocker,
+            HTTPException(
+                status_code=expected_status_code,
+                headers={
+                    header_name: header_value,
+                    "Content-Length": length_of_another_body,
+                    "Content-Type": f"text/{uuid4()}",
+                },
+            ),
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert response.status_code == expected_status_code
+        assert response.content == b""
+        assert "Content-Type" not in response.headers
+        assert response.headers.get("Content-Length") != length_of_another_body
+        assert response.headers.get(header_name) == header_value
+        assert "Access-Control-Allow-Origin" in response.headers
+
+    def test_Given_route_mocked_to_raise_a_304_with_a_content_location__Then_the_response_sends_it(self):
+        expected_location = f"/{uuid4()}"
+        _make_the_arbitrary_route_raise(
+            self.mocker,
+            HTTPException(status_code=status.HTTP_304_NOT_MODIFIED, headers={"Content-Location": expected_location}),
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert response.status_code == status.HTTP_304_NOT_MODIFIED
+        assert response.headers.get("Content-Location") == expected_location
 
     def test_Given_route_mocked_to_raise_an_http_exception_with_a_status_code_http_status_does_not_name__Then_the_problem_keeps_that_status__and_is_given_the_generic_title(
         self,
@@ -1138,6 +1402,21 @@ class TestExceptionHandlers:
         assert _ARBITRARY_ROUTE_METHOD in log_message
         assert _ARBITRARY_ROUTE in log_message
         assert expected_error_message in log_stack_trace
+
+    def test_Given_route_mocked_to_error_with_a_message_utf_8_cannot_encode__Then_the_500_is_a_problem_with_that_message_and_the_trace_id(
+        self,
+    ):
+        expected_error_message = f"{uuid4()}{_LONE_SURROGATE}"
+        _make_the_arbitrary_route_raise(self.mocker, RuntimeError(expected_error_message))
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        self.spied_uuid_generator.assert_called_once()
+        assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
+        assert response.headers["Content-Type"] == PROBLEM_JSON_MEDIA_TYPE
+        problem = ProblemDetails.model_validate(response.json())
+        assert problem.detail == expected_error_message
+        assert problem.trace_id == str(self.spied_uuid_generator.spy_return)
 
     def test_Given_route_mocked_to_error_and_error_details_should_not_be_displayed__Then_uuid_in_log_and_response__and_no_details_in_response_but_details_in_log(
         self,
@@ -1366,6 +1645,52 @@ class TestGivenRouteMockedToRaiseHttpExceptionWhenRequested:
         assert f"(caused by ValueError({cause_head}\\n{cause_tail}\\x1b))" in message
         assert message.isprintable()
 
+    @pytest.mark.parametrize(
+        ("unsendable_name", "unsendable_value"),
+        [
+            pytest.param(f"X-{uuid4()}", f"{uuid4()}→", id="value-latin-1-cannot-encode"),
+            pytest.param(f"X-{uuid4()}", f"{uuid4()}\n{uuid4()}", id="value-with-a-line-break"),
+            pytest.param(f"X {uuid4()}", str(uuid4()), id="name-with-a-space"),
+            pytest.param(f"X-{uuid4()}", f" {uuid4()}", id="value-starting-with-a-space"),
+            pytest.param(f"X-{uuid4()}", f"{uuid4()} ", id="value-ending-in-a-space"),
+            # HTTPException is annotated to take only strings, but nothing checks that when it is raised
+            pytest.param(f"X-{uuid4()}", random.randint(1, 100), id="value-that-is-not-a-string"),
+            pytest.param(f"X-{uuid4()}".encode(), str(uuid4()), id="name-that-is-not-a-string"),
+        ],
+    )
+    def test_Given_an_exception_with_a_header_that_cannot_be_sent__Then_the_problem_keeps_its_status_and_detail__and_only_that_header_is_left_out__and_one_log_line_names_it(
+        self, unsendable_name: str | bytes, unsendable_value: str | int
+    ):
+        expected_status_code = _random_client_error_status_code()
+        expected_detail = str(uuid4())
+        other_header_name = f"X-{uuid4()}"
+        other_header_value = f"{uuid4()} {uuid4()}"  # a space is only refused at either end of a value
+        _make_the_arbitrary_route_raise(
+            self.mocker,
+            HTTPException(
+                status_code=expected_status_code,
+                detail=expected_detail,
+                headers={unsendable_name: unsendable_value, other_header_name: other_header_value},  # pyrefly: ignore[bad-assignment] # some cases raise a type HTTPException's annotation rules out, which nothing checks at runtime
+            ),
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert response.status_code == expected_status_code
+        problem = ProblemDetails.model_validate(response.json())
+        messages_naming_the_header = [
+            record.getMessage() for record in self.caplog.records if repr(unsendable_name) in record.getMessage()
+        ]
+
+        assert problem.detail == expected_detail
+        assert response.headers.get(other_header_name) == other_header_value
+        assert [name for name in response.headers if name.startswith("x")] == [other_header_name.lower()]
+        assert len(messages_naming_the_header) == 1
+        # the value could be a secret, such as a malformed cookie, so the line ends with the name
+        assert messages_naming_the_header[0].endswith(repr(unsendable_name))
+        assert problem.trace_id in messages_naming_the_header[0]
+        assert messages_naming_the_header[0].isprintable()
+
 
 def test_When_a_body_with_more_than_one_invalid_value_is_sent__Then_one_warning_line_without_traceback_naming_request_status_trace_id_and_every_invalid_value(
     caplog: pytest.LogCaptureFixture,
@@ -1392,3 +1717,178 @@ def test_When_a_body_with_more_than_one_invalid_value_is_sent__Then_one_warning_
     assert first_invalid_value in message
     assert second_invalid_value in message
     assert message.isprintable()
+
+
+def test_Given_an_app_that_allows_one_origin_and_no_credentials__When_a_route_raises_an_http_exception_with_cors_headers_for_a_request_from_another_origin__Then_the_response_sends_no_cors_header__and_sends_the_other_header():
+    path = f"/{uuid4()}"
+    other_header_name = f"X-{uuid4()}"
+    other_header_value = str(uuid4())
+    app_with_one_origin = FastAPI()
+    app_with_one_origin.add_middleware(
+        CORSMiddleware, allow_origins=[f"https://{uuid4()}.example"], allow_credentials=False
+    )
+
+    @app_with_one_origin.get(path)
+    def refuse() -> None:
+        raise HTTPException(
+            status_code=random_error_status_code_http_status_names(),
+            headers={
+                other_header_name: other_header_value,
+                _in_random_letter_case("Access-Control-Allow-Origin"): "*",
+                _in_random_letter_case("Access-Control-Allow-Credentials"): "true",
+                _in_random_letter_case(f"Access-Control-{uuid4()}"): str(uuid4()),
+            },
+        )
+
+    register_exception_handlers(app_with_one_origin)
+
+    response = TestClient(app_with_one_origin).get(path, headers={"Origin": f"https://{uuid4()}.example"})
+
+    assert response.headers.get(other_header_name) == other_header_value
+    assert [name for name in response.headers if name.lower().startswith("access-control-")] == []
+
+
+def test_When_a_websocket_route_raises_an_http_exception_before_accepting__Then_the_client_is_refused_with_its_status_problem_and_headers__and_one_log_line_names_the_route_and_trace_id(
+    caplog: pytest.LogCaptureFixture,
+):
+    expected_status_code = random_error_status_code_http_status_names()
+    expected_detail = str(uuid4())
+    header_name = f"X-{uuid4()}"
+    header_value = str(uuid4())
+    websocket_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+    @websocket_app.websocket(_WEBSOCKET_ROUTE)
+    async def refuse() -> None:
+        raise HTTPException(
+            status_code=expected_status_code, detail=expected_detail, headers={header_name: header_value}
+        )
+
+    register_exception_handlers(websocket_app)
+
+    with (
+        pytest.raises(WebSocketDenialResponse) as denial,  # noqa: PT011 # it has no message; the response is asserted below
+        TestClient(websocket_app).websocket_connect(_WEBSOCKET_ROUTE),
+    ):
+        pass
+
+    response = denial.value
+    problem = ProblemDetails.model_validate(response.json())
+    message = _only_handler_log_record(caplog).getMessage()
+
+    assert response.status_code == expected_status_code
+    assert problem.status == expected_status_code
+    assert problem.detail == expected_detail
+    assert problem.instance == _WEBSOCKET_ROUTE
+    assert response.headers.get(header_name) == header_value
+    assert _WEBSOCKET_ROUTE in message
+    assert problem.trace_id in message
+
+
+def test_Given_separate_routes_serve_one_path__When_requested_with_a_method_none_of_them_answers__Then_405_allows_every_method_of_that_path__and_none_of_a_path_that_only_looks_similar():
+    id_that_is_not_a_number = str(uuid4())
+    shared_path_app = _app_with_a_route_leaving_its_422_to_fastapi()
+    _ = shared_path_app.get(_ROUTE_WITH_ONE_PATH_PARAMETER)(_respond_with_nothing)
+    _ = shared_path_app.post(_ROUTE_WITH_ONE_PATH_PARAMETER)(_respond_with_nothing)
+    _ = shared_path_app.put(_ROUTE_WITH_ONE_PATH_PARAMETER.replace("}", ":int}"))(_respond_with_nothing)
+    register_exception_handlers(shared_path_app)
+
+    response = TestClient(shared_path_app).delete(
+        _ROUTE_WITH_ONE_PATH_PARAMETER.format(thing_id=id_that_is_not_a_number)
+    )
+
+    assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+    assert _allowed_methods(response.headers) == ["GET", "POST"]
+
+
+def test_Given_a_mount_answers_a_405__When_an_app_route_has_the_path_left_after_the_mounts_prefix__Then_the_405_allows_only_the_methods_the_mount_named():
+    path_in_the_mount = f"/{uuid4()}"
+    mount_prefix = f"/{uuid4()}"
+    mounting_app = _app_with_a_route_leaving_its_422_to_fastapi()
+    _ = mounting_app.post(path_in_the_mount)(_respond_with_nothing)
+    mounted_router = APIRouter()
+    _ = mounted_router.get(path_in_the_mount)(_respond_with_nothing)
+    mounting_app.mount(mount_prefix, mounted_router)
+    register_exception_handlers(mounting_app)
+
+    response = TestClient(mounting_app).delete(f"{mount_prefix}{path_in_the_mount}")
+
+    assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+    assert _allowed_methods(response.headers) == ["GET"]
+
+
+def test_Given_the_app_is_mounted_in_another_app__When_requested_with_a_method_no_route_of_the_path_answers__Then_405_allows_every_method_of_that_path__and_none_of_a_route_that_only_matches_the_path_with_the_mounts_prefix():
+    one_segment_path = f"/{uuid4()}"
+    mount_prefix = f"/{uuid4()}"
+    mounted_app = _app_with_a_route_leaving_its_422_to_fastapi()
+    _ = mounted_app.get(one_segment_path)(_respond_with_nothing)
+    _ = mounted_app.put(one_segment_path)(_respond_with_nothing)
+    _ = mounted_app.post("/{first_segment}/{second_segment}")(_respond_with_nothing)
+    register_exception_handlers(mounted_app)
+    outer_app = FastAPI()
+    outer_app.mount(mount_prefix, mounted_app)
+
+    response = TestClient(outer_app).delete(f"{mount_prefix}{one_segment_path}")
+
+    assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+    assert _allowed_methods(response.headers) == ["GET", "PUT"]
+
+
+def test_When_a_websocket_route_raises_a_405_before_accepting__Then_the_refusal_sends_the_allow_header_it_was_raised_with():
+    expected_method = random.choice(("GET", "POST", "PUT"))
+    websocket_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+    @websocket_app.websocket(_WEBSOCKET_ROUTE)
+    async def refuse() -> None:
+        raise HTTPException(status_code=status.HTTP_405_METHOD_NOT_ALLOWED, headers={"Allow": expected_method})
+
+    register_exception_handlers(websocket_app)
+
+    with (
+        pytest.raises(WebSocketDenialResponse) as denial,  # noqa: PT011 # it has no message; the response is asserted below
+        TestClient(websocket_app).websocket_connect(_WEBSOCKET_ROUTE),
+    ):
+        pass
+
+    assert denial.value.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+    assert _allowed_methods(denial.value.headers) == [expected_method]
+
+
+def test_Given_a_route_raises_a_405_itself__When_another_route_serves_the_same_path__Then_the_response_sends_the_allow_header_it_was_raised_with():
+    path = f"/{uuid4()}"
+    method_neither_route_answers = "PATCH"
+    raising_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+    @raising_app.get(path)
+    def refuse() -> None:
+        raise HTTPException(
+            status_code=status.HTTP_405_METHOD_NOT_ALLOWED, headers={"Allow": method_neither_route_answers}
+        )
+
+    _ = raising_app.post(path)(_respond_with_nothing)
+    register_exception_handlers(raising_app)
+
+    response = TestClient(raising_app).get(path)
+
+    assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+    assert _allowed_methods(response.headers) == [method_neither_route_answers]
+
+
+def test_Given_the_app_an_included_router_and_a_nested_router_serve_one_path__When_requested_with_a_method_none_of_them_answers__Then_405_allows_every_method_of_that_path__and_none_of_the_same_path_under_another_prefix():
+    path = f"{_ROUTER_PREFIX}{_NESTED_ROUTER_PREFIX}{_ROUTE_WITH_ONE_PATH_PARAMETER}"
+    nested_router = APIRouter()
+    _ = nested_router.get(_ROUTE_WITH_ONE_PATH_PARAMETER)(_respond_with_nothing)
+    outer_router = APIRouter()
+    outer_router.include_router(nested_router, prefix=_NESTED_ROUTER_PREFIX)
+    _ = outer_router.post(f"{_NESTED_ROUTER_PREFIX}{_ROUTE_WITH_ONE_PATH_PARAMETER}")(_respond_with_nothing)
+    router_under_another_prefix = APIRouter()
+    _ = router_under_another_prefix.patch(_ROUTE_WITH_ONE_PATH_PARAMETER)(_respond_with_nothing)
+    including_app = _app_with_a_route_leaving_its_422_to_fastapi()
+    including_app.include_router(outer_router, prefix=_ROUTER_PREFIX)
+    including_app.include_router(router_under_another_prefix, prefix=_ROUTER_PREFIX)
+    _ = including_app.put(path)(_respond_with_nothing)
+    register_exception_handlers(including_app)
+
+    response = TestClient(including_app).delete(path.format(thing_id=uuid4()))
+
+    assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+    assert _allowed_methods(response.headers) == ["GET", "POST", "PUT"]

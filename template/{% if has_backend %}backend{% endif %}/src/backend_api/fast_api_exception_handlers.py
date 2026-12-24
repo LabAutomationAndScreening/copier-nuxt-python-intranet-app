@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from collections.abc import Awaitable
 from collections.abc import Callable
 from collections.abc import Mapping
@@ -14,18 +15,20 @@ from urllib.parse import quote
 import structlog
 from fastapi import FastAPI
 from fastapi import Request
+from fastapi import WebSocket
 from fastapi import params
 from fastapi import status
 from fastapi.dependencies.models import Dependant  # 'dependant' is FastAPI's term  # spellchecker:disable-line
 from fastapi.dependencies.utils import get_flat_params
 from fastapi.dependencies.utils import get_validation_alias
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from fastapi.routing import RouteContext
 from fastapi.routing import iter_route_contexts
+from fastapi.utils import is_body_allowed_for_status_code
 from pydantic import MISSING
 from pydantic import BaseModel
 from pydantic import ConfigDict
@@ -38,6 +41,7 @@ from starlette.convertors import StringConvertor
 from starlette.exceptions import HTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
+from starlette.routing import Match
 from starlette.routing import compile_path
 from uuid_utils import uuid7
 
@@ -206,16 +210,58 @@ def _short_single_line(msg: str, max_len: int = 2000) -> str:
     return escaped
 
 
+_ENTRY_ROOT_PATH_STATE_FIELD = "root_path_on_entry"
+
+
+def _methods_of_the_requested_path(*, app: FastAPI, request: Request | WebSocket) -> set[str]:
+    if isinstance(request, WebSocket):
+        return set()
+    # Routes leave root_path out of the path they match, and a mount inside this app adds its prefix to it. The scope's
+    # app_root_path doesn't undo that when this app is itself mounted: it belongs to the outermost app.
+    scope = {**request.scope, "root_path": getattr(request.state, _ENTRY_ROOT_PATH_STATE_FIELD)}
+    methods: set[str] = set()
+    for route_context in iter_route_contexts(app.routes):
+        match, _ = route_context.matches(scope)
+        if match is Match.FULL:  # this route or mount took the request, so it chose the Allow of the 405 it raised
+            return set()
+        if match is Match.PARTIAL:  # the route serves the path, but not with the request's method
+            assert route_context.methods is not None, f"Expected route {route_context.path} to have methods"
+            methods |= route_context.methods
+    return methods
+
+
+# starlette annotates HTTPException.detail as str, but FastAPI's subclass widens it to Any, so a route can raise one
+# carrying a dict or list. RFC 9457 requires detail to be a string, and JSON keeps such a payload readable where str()
+# would give a Python repr.
+def _detail_as_text(detail: object) -> str:
+    if isinstance(detail, str):
+        return detail
+    # the route's status matters more than how its detail reads, so a detail that can't be encoded must not raise
+    try:
+        # without an encoder of its own, an exception would lose its message and become {}
+        return json.dumps(jsonable_encoder(detail, custom_encoder={Exception: str}), ensure_ascii=False)
+    except Exception:  # noqa: BLE001 # what the encoder raises depends on the detail, from AssertionError to RecursionError
+        try:
+            return repr(detail)
+        except Exception:  # noqa: BLE001 # repr runs the detail's own code, which can raise anything too
+            return f"<{type(detail).__name__} that could not be encoded>"
+
+
 @dataclass(frozen=True, kw_only=True)
 class _Occurrence:
     trace_id: str
+    method: str
     path: str
 
 
-def _occurrence_of(request: Request) -> _Occurrence:
+def _occurrence_of(request: Request | WebSocket) -> _Occurrence:
+    if isinstance(request, WebSocket):
+        # _bind_trace_id only runs for HTTP requests, so a WebSocket has no trace ID yet
+        # TODO: give a WebSocket its trace ID before routing, so the lines its route logs carry it too
+        return _Occurrence(trace_id=str(uuid7()), method="WebSocket", path=request.url.path)
     trace_id = getattr(request.state, TRACE_ID_LOG_FIELD)
     assert isinstance(trace_id, str), f"Expected the request's trace ID to be a string, got {type(trace_id)}"
-    return _Occurrence(trace_id=trace_id, path=request.url.path)
+    return _Occurrence(trace_id=trace_id, method=request.method, path=request.url.path)
 
 
 async def _bind_trace_id(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
@@ -225,9 +271,12 @@ async def _bind_trace_id(request: Request, call_next: Callable[[Request], Awaita
     and searching the logs for it finds everything the request did. It is also stored on `request.state`,
     where the exception handlers read it: Starlette runs the catch-all 500 handler outside user middleware,
     after this binding has ended, but the request's state outlives it.
+
+    The root path is stored there too, because this runs before routing, which can change it.
     """
     trace_id = str(uuid7())
     setattr(request.state, TRACE_ID_LOG_FIELD, trace_id)
+    setattr(request.state, _ENTRY_ROOT_PATH_STATE_FIELD, request.scope.get("root_path", ""))
     with structlog.contextvars.bound_contextvars(**{TRACE_ID_LOG_FIELD: trace_id}):
         return await call_next(request)
 
@@ -363,6 +412,60 @@ def _validation_summary(issues: list[ValidationIssue]) -> str:
     return summary
 
 
+# An exception can carry these when its headers come from another response, such as an upstream server's. They hold only
+# for that response (a client told that the problem is gzipped can't read it), and uvicorn sends its own Date and Server.
+_HEADERS_THAT_ONLY_HOLD_FOR_ANOTHER_RESPONSE = frozenset(
+    {
+        "connection",
+        "content-digest",
+        "content-disposition",
+        "content-encoding",
+        "content-language",
+        "content-length",
+        # not content-location, which RFC 9110 has a 304 send
+        "content-md5",
+        "content-type",
+        "date",
+        "digest",
+        "keep-alive",
+        "repr-digest",
+        "server",
+        "trailer",
+        "transfer-encoding",
+    }
+)
+
+# What RFC 9110 allows in a header, limited to what Starlette can encode (latin-1). uvicorn breaks off the whole response
+# over a header that isn't allowed, so the client would lose the problem too.
+_SENDABLE_HEADER_NAME = re.compile(r"[-!#$%&'*+.^_`|~0-9A-Za-z]+")
+_SENDABLE_HEADER_VALUE = re.compile(r"(?![\t ])[\t -~\x80-\xff]*(?<![\t ])")
+
+
+def _can_be_sent(*, name: object, value: object) -> bool:
+    for text, sendable in ((name, _SENDABLE_HEADER_NAME), (value, _SENDABLE_HEADER_VALUE)):
+        if not isinstance(text, str):
+            return False
+        if sendable.fullmatch(text) is None:
+            return False
+    return True
+
+
+def _add_exception_headers(headers: Mapping[str, str], *, response: Response, log_prefix: str) -> None:
+    for name, value in headers.items():
+        if not _can_be_sent(name=name, value=value):
+            # the value could be a secret, such as a malformed cookie, so only the name is logged
+            logger.warning(
+                f"{log_prefix} left out a header whose name or value HTTP doesn't allow: {_short_single_line(repr(name))}"
+            )
+            continue
+        name_in_lower_case = name.lower()
+        if name_in_lower_case.startswith("access-control-"):
+            continue  # only the app's own CORS setup decides which origins can read a response
+        if name_in_lower_case in _HEADERS_THAT_ONLY_HOLD_FOR_ANOTHER_RESPONSE:
+            continue
+        response.headers.append(name, value)
+
+
 class ExceptionHandler:
     def __init__(self, app: FastAPI):
         super().__init__()
@@ -384,17 +487,11 @@ class ExceptionHandler:
         # TODO: consider if more dynamic headers would need to be used for some complex CORS setups
         self._cors_headers = generator.simple_headers
 
-    def handle_http_exception(self, request: Request, exc: Exception) -> JSONResponse:
+    def handle_http_exception(self, request: Request | WebSocket, exc: Exception) -> Response:
         assert isinstance(exc, HTTPException), f"Expected HTTPException, got {type(exc)}"
         occurrence = _occurrence_of(request)
-        # starlette annotates HTTPException.detail as str, but FastAPI's subclass widens it to Any, so a route
-        # can raise one carrying a dict or list. RFC 9457 requires detail to be a string, and json.dumps keeps
-        # such a payload readable as JSON rather than rendering it as a Python repr.
-        if isinstance(exc.detail, str):
-            detail = exc.detail
-        else:
-            detail = json.dumps(exc.detail)
-        message = f"{exc.__class__.__name__} on {request.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]"
+        detail = _detail_as_text(exc.detail)
+        message = f"{exc.__class__.__name__} on {occurrence.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]"
         # A 4xx is an expected client-facing outcome: the status and detail say everything a traceback would, and a
         # client retrying one every few seconds would otherwise fill the rotated log files with identical tracebacks.
         if exc.status_code < status.HTTP_500_INTERNAL_SERVER_ERROR:
@@ -414,25 +511,39 @@ class ExceptionHandler:
             occurrence=occurrence,
             exc_type=exc.__class__.__name__,
         )
-        return self._json_response(listing_its_validation_issues(problem))
+        if is_body_allowed_for_status_code(exc.status_code):
+            response = self._json_response(listing_its_validation_issues(problem))
+        else:
+            response = Response(status_code=exc.status_code, headers=self._cors_headers)
+        if exc.headers is not None:
+            _add_exception_headers(exc.headers, response=response, log_prefix=message)
+        if exc.status_code == status.HTTP_405_METHOD_NOT_ALLOWED:
+            # Starlette names the methods of only the first route that serves the path. The set is empty when the
+            # exception came from inside a route or mount instead, and then the Allow it was raised with stays.
+            methods = _methods_of_the_requested_path(app=self._app, request=request)
+            if len(methods) > 0:
+                response.headers["Allow"] = ", ".join(sorted(methods))
+        return response
 
     def register(self):
         self._app.add_exception_handler(HTTPException, self.handle_http_exception)
         self._app.add_exception_handler(RequestValidationError, self.handle_validation_exception)
         self._app.add_exception_handler(Exception, self.handle_unhandled_exception)
 
-    def _json_response(self, problem: ProblemDetails) -> JSONResponse:
-        return JSONResponse(
+    def _json_response(self, problem: ProblemDetails) -> Response:
+        content = json.dumps(problem.model_dump(by_alias=True, mode="json"), ensure_ascii=False)
+        return Response(
             status_code=problem.status,
-            content=problem.model_dump(by_alias=True, mode="json"),
+            # UTF-8 can't encode a lone surrogate; backslashreplace writes it as \ud800, which is also its JSON escape
+            content=content.encode("utf-8", errors="backslashreplace"),
             media_type=PROBLEM_JSON_MEDIA_TYPE,
             headers=self._cors_headers,
         )
 
-    def handle_validation_exception(self, request: Request, exc: Exception) -> JSONResponse:
+    def handle_validation_exception(self, request: Request, exc: Exception) -> Response:
         assert isinstance(exc, RequestValidationError), f"Expected RequestValidationError, got {type(exc)}"
         occurrence = _occurrence_of(request)
-        message = f"{exc.__class__.__name__} on {request.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]"
+        message = f"{exc.__class__.__name__} on {occurrence.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]"
         logger.warning(f"{message} {status.HTTP_422_UNPROCESSABLE_CONTENT}: {_short_single_line(str(exc))}")
         validation_issues = [_validation_issue(error) for error in exc.errors()]
         problem = _problem(
@@ -444,10 +555,10 @@ class ExceptionHandler:
         )
         return self._json_response(_with_validation_issues(problem, validation_issues))
 
-    def handle_unhandled_exception(self, request: Request, exc: Exception) -> JSONResponse:
+    def handle_unhandled_exception(self, request: Request, exc: Exception) -> Response:
         occurrence = _occurrence_of(request)
         logger.error(
-            f"Unhandled {exc.__class__.__name__} on {request.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]",
+            f"Unhandled {exc.__class__.__name__} on {occurrence.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]",
             exc_info=exc,
         )
 
