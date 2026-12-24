@@ -25,7 +25,6 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from fastapi.routing import RouteContext
 from fastapi.routing import iter_route_contexts
@@ -237,9 +236,7 @@ def _methods_of_the_requested_path(*, app: FastAPI, request: Request | WebSocket
 def _detail_as_text(detail: object) -> str:
     if isinstance(detail, str):
         return detail
-    encoded = json.dumps(jsonable_encoder(detail), ensure_ascii=False)
-    # UTF-8 can't encode a lone surrogate; backslashreplace writes it as \ud800, which is also its JSON escape
-    return encoded.encode("utf-8", errors="backslashreplace").decode("utf-8")
+    return json.dumps(jsonable_encoder(detail), ensure_ascii=False)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -524,15 +521,17 @@ class ExceptionHandler:
         self._app.add_exception_handler(RequestValidationError, self.handle_validation_exception)
         self._app.add_exception_handler(Exception, self.handle_unhandled_exception)
 
-    def _json_response(self, problem: ProblemDetails) -> JSONResponse:
-        return JSONResponse(
+    def _json_response(self, problem: ProblemDetails) -> Response:
+        content = json.dumps(problem.model_dump(by_alias=True, mode="json"), ensure_ascii=False)
+        return Response(
             status_code=problem.status,
-            content=problem.model_dump(by_alias=True, mode="json"),
+            # UTF-8 can't encode a lone surrogate; backslashreplace writes it as \ud800, which is also its JSON escape
+            content=content.encode("utf-8", errors="backslashreplace"),
             media_type=PROBLEM_JSON_MEDIA_TYPE,
             headers=self._cors_headers,
         )
 
-    def handle_validation_exception(self, request: Request, exc: Exception) -> JSONResponse:
+    def handle_validation_exception(self, request: Request, exc: Exception) -> Response:
         assert isinstance(exc, RequestValidationError), f"Expected RequestValidationError, got {type(exc)}"
         occurrence = _occurrence_of(request)
         message = f"{exc.__class__.__name__} on {occurrence.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]"
@@ -547,7 +546,7 @@ class ExceptionHandler:
         )
         return self._json_response(_with_validation_issues(problem, validation_issues))
 
-    def handle_unhandled_exception(self, request: Request, exc: Exception) -> JSONResponse:
+    def handle_unhandled_exception(self, request: Request, exc: Exception) -> Response:
         occurrence = _occurrence_of(request)
         logger.error(
             f"Unhandled {exc.__class__.__name__} on {occurrence.method} {occurrence.path} [urn:uuid:{occurrence.trace_id}]",

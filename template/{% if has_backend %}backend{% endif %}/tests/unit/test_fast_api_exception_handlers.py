@@ -102,6 +102,9 @@ def _only_handler_log_record(caplog: pytest.LogCaptureFixture) -> logging.LogRec
 
 _LOGGED_DETAIL_LIMIT = 2000
 
+# json.loads accepts one from a client, but UTF-8 has no encoding for it
+_LONE_SURROGATE = "\ud800"
+
 
 class _BodyPayload(CamelCaseModel):
     item_count: int
@@ -1109,8 +1112,7 @@ class TestExceptionHandlers:
         self,
     ):
         expected_status_code = random_error_status_code_http_status_names()
-        lone_surrogate = "\ud800"  # json.loads accepts one from a client, but UTF-8 has no encoding for it
-        expected_detail = {"name": f"{uuid4()}{lone_surrogate}"}
+        expected_detail = {"name": f"{uuid4()}{_LONE_SURROGATE}"}
         _make_the_arbitrary_route_raise(
             self.mocker, HTTPException(status_code=expected_status_code, detail=expected_detail)
         )
@@ -1120,6 +1122,21 @@ class TestExceptionHandlers:
         assert response.status_code == expected_status_code
         problem = ProblemDetails.model_validate(response.json())
         assert json.loads(problem.detail) == expected_detail
+
+    def test_Given_route_raises_http_exception_with_text_utf_8_cannot_encode_as_its_detail__Then_the_problem_keeps_its_status_and_detail(
+        self,
+    ):
+        expected_status_code = random_error_status_code_http_status_names()
+        expected_detail = f"{uuid4()}{_LONE_SURROGATE}"
+        _make_the_arbitrary_route_raise(
+            self.mocker, HTTPException(status_code=expected_status_code, detail=expected_detail)
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert response.status_code == expected_status_code
+        problem = ProblemDetails.model_validate(response.json())
+        assert problem.detail == expected_detail
 
     def test_Given_route_mocked_to_raise_an_http_exception_with_headers_that_only_hold_for_another_response_and_a_cors_header__Then_the_response_sends_none_of_those_values__and_sends_the_other_header(
         self,
@@ -1304,6 +1321,21 @@ class TestExceptionHandlers:
         assert _ARBITRARY_ROUTE_METHOD in log_message
         assert _ARBITRARY_ROUTE in log_message
         assert expected_error_message in log_stack_trace
+
+    def test_Given_route_mocked_to_error_with_a_message_utf_8_cannot_encode__Then_the_500_is_a_problem_with_that_message_and_the_trace_id(
+        self,
+    ):
+        expected_error_message = f"{uuid4()}{_LONE_SURROGATE}"
+        _make_the_arbitrary_route_raise(self.mocker, RuntimeError(expected_error_message))
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        self.spied_uuid_generator.assert_called_once()
+        assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
+        assert response.headers["Content-Type"] == PROBLEM_JSON_MEDIA_TYPE
+        problem = ProblemDetails.model_validate(response.json())
+        assert problem.detail == expected_error_message
+        assert problem.trace_id == str(self.spied_uuid_generator.spy_return)
 
     def test_Given_route_mocked_to_error_and_error_details_should_not_be_displayed__Then_uuid_in_log_and_response__and_no_details_in_response_but_details_in_log(
         self,
