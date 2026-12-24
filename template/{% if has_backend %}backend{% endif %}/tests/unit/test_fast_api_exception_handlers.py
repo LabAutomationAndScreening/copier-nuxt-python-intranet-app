@@ -106,6 +106,10 @@ _LOGGED_DETAIL_LIMIT = 2000
 _LONE_SURROGATE = "\ud800"
 
 
+class _WithNothingToEncode:
+    __slots__ = ()
+
+
 class _BodyPayload(CamelCaseModel):
     item_count: int
     item_sizes: list[int] = Field(default_factory=list)
@@ -983,10 +987,6 @@ class TestGivenARouteTakingAJsonBody:
         issue = problem.errors[0]
         assert issue.pointer == WHOLE_BODY_POINTER
         assert issue.code == "json_invalid"
-
-
-class _WithNothingToEncode:
-    __slots__ = ()
 
 
 class TestExceptionHandlers:
