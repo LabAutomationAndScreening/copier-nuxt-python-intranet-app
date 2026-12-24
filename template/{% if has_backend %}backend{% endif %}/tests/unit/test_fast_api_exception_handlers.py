@@ -5,6 +5,7 @@ from collections.abc import Callable
 from collections.abc import Mapping
 from datetime import UTC
 from datetime import datetime
+from enum import Enum
 from http import HTTPStatus
 from typing import Annotated
 from typing import NoReturn
@@ -108,6 +109,10 @@ _LONE_SURROGATE = "\ud800"
 
 class _WithNothingToEncode:
     __slots__ = ()
+
+
+class _WithAUuidValue(Enum):
+    MEMBER = uuid4()
 
 
 class _BodyPayload(CamelCaseModel):
@@ -1127,17 +1132,18 @@ class TestExceptionHandlers:
         assert json.loads(problem.detail) == expected_detail
 
     @pytest.mark.parametrize(
-        "value",
+        "detail",
         [
-            pytest.param(b"\xff", id="bytes-that-are-not-utf-8"),
-            pytest.param(_WithNothingToEncode(), id="object-without-a-dict"),
+            pytest.param({str(uuid4()): b"\xff"}, id="bytes-that-are-not-utf-8"),
+            pytest.param({str(uuid4()): _WithNothingToEncode()}, id="object-without-a-dict"),
+            pytest.param({(str(uuid4()), str(uuid4())): str(uuid4())}, id="tuple-as-a-key"),
+            pytest.param({str(uuid4()): _WithAUuidValue.MEMBER}, id="enum-whose-value-json-cannot-encode"),
         ],
     )
-    def test_Given_route_raises_http_exception_with_a_detail_holding_a_value_fastapi_cannot_encode__Then_the_problem_keeps_its_status__and_its_detail_is_the_repr(
-        self, value: object
+    def test_Given_route_raises_http_exception_with_a_detail_fastapi_cannot_encode__Then_the_problem_keeps_its_status__and_its_detail_is_the_repr(
+        self, detail: object
     ):
         expected_status_code = random_error_status_code_http_status_names()
-        detail = {str(uuid4()): value}
         _make_the_arbitrary_route_raise(self.mocker, HTTPException(status_code=expected_status_code, detail=detail))
 
         response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)

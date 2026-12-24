@@ -236,12 +236,14 @@ def _methods_of_the_requested_path(*, app: FastAPI, request: Request | WebSocket
 def _detail_as_text(detail: object) -> str:
     if isinstance(detail, str):
         return detail
+    # the route's status matters more than how its detail reads, so a detail that can't be encoded must not raise
     try:
         # without an encoder of its own, an exception would lose its message and become {}
-        encoded = jsonable_encoder(detail, custom_encoder={Exception: str})
-    except ValueError:  # such as bytes that aren't UTF-8: the route's status matters more than how its detail reads
+        return json.dumps(jsonable_encoder(detail, custom_encoder={Exception: str}), ensure_ascii=False)
+    except ValueError:  # such as for bytes that aren't UTF-8
         return repr(detail)
-    return json.dumps(encoded, ensure_ascii=False)
+    except TypeError:  # such as for a tuple as a dictionary key
+        return repr(detail)
 
 
 @dataclass(frozen=True, kw_only=True)
