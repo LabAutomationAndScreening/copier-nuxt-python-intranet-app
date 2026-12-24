@@ -1703,6 +1703,43 @@ def test_Given_a_mount_answers_a_405__When_an_app_route_has_the_path_left_after_
     assert _allowed_methods(response.headers) == ["GET"]
 
 
+def test_Given_the_app_is_mounted_in_another_app__When_requested_with_a_method_no_route_of_the_path_answers__Then_405_allows_every_method_of_that_path__and_none_of_a_route_that_only_matches_the_path_with_the_mounts_prefix():
+    one_segment_path = f"/{uuid4()}"
+    mount_prefix = f"/{uuid4()}"
+    mounted_app = _app_with_a_route_leaving_its_422_to_fastapi()
+    _ = mounted_app.get(one_segment_path)(_respond_with_nothing)
+    _ = mounted_app.put(one_segment_path)(_respond_with_nothing)
+    _ = mounted_app.post("/{first_segment}/{second_segment}")(_respond_with_nothing)
+    register_exception_handlers(mounted_app)
+    outer_app = FastAPI()
+    outer_app.mount(mount_prefix, mounted_app)
+
+    response = TestClient(outer_app).delete(f"{mount_prefix}{one_segment_path}")
+
+    assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+    assert _allowed_methods(response.headers) == ["GET", "PUT"]
+
+
+def test_When_a_websocket_route_raises_a_405_before_accepting__Then_the_refusal_sends_the_allow_header_it_was_raised_with():
+    expected_method = random.choice(("GET", "POST", "PUT"))
+    websocket_app = _app_with_a_route_leaving_its_422_to_fastapi()
+
+    @websocket_app.websocket(_WEBSOCKET_ROUTE)
+    async def refuse() -> None:
+        raise HTTPException(status_code=status.HTTP_405_METHOD_NOT_ALLOWED, headers={"Allow": expected_method})
+
+    register_exception_handlers(websocket_app)
+
+    with (
+        pytest.raises(WebSocketDenialResponse) as denial,  # noqa: PT011 # it has no message; the response is asserted below
+        TestClient(websocket_app).websocket_connect(_WEBSOCKET_ROUTE),
+    ):
+        pass
+
+    assert denial.value.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+    assert _allowed_methods(denial.value.headers) == [expected_method]
+
+
 def test_Given_a_route_raises_a_405_itself__When_another_route_serves_the_same_path__Then_the_response_sends_the_allow_header_it_was_raised_with():
     path = f"/{uuid4()}"
     method_neither_route_answers = "PATCH"

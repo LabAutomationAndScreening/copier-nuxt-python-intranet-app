@@ -211,11 +211,15 @@ def _short_single_line(msg: str, max_len: int = 2000) -> str:
     return escaped
 
 
+_ENTRY_ROOT_PATH_STATE_FIELD = "root_path_on_entry"
+
+
 def _methods_of_the_requested_path(*, app: FastAPI, request: Request | WebSocket) -> set[str]:
-    scope = dict(request.scope)
-    if "app_root_path" in scope:
-        # a mount took the request and added its prefix to root_path, which routes leave out of the path they match
-        scope["root_path"] = scope["app_root_path"]
+    if isinstance(request, WebSocket):
+        return set()
+    # Routes leave root_path out of the path they match, and a mount inside this app adds its prefix to it. The scope's
+    # app_root_path doesn't undo that when this app is itself mounted: it belongs to the outermost app.
+    scope = {**request.scope, "root_path": getattr(request.state, _ENTRY_ROOT_PATH_STATE_FIELD)}
     methods: set[str] = set()
     for route_context in iter_route_contexts(app.routes):
         match, _ = route_context.matches(scope)
@@ -261,9 +265,12 @@ async def _bind_trace_id(request: Request, call_next: Callable[[Request], Awaita
     and searching the logs for it finds everything the request did. It is also stored on `request.state`,
     where the exception handlers read it: Starlette runs the catch-all 500 handler outside user middleware,
     after this binding has ended, but the request's state outlives it.
+
+    The root path is stored there too, because this runs before routing, which can change it.
     """
     trace_id = str(uuid7())
     setattr(request.state, TRACE_ID_LOG_FIELD, trace_id)
+    setattr(request.state, _ENTRY_ROOT_PATH_STATE_FIELD, request.scope.get("root_path", ""))
     with structlog.contextvars.bound_contextvars(**{TRACE_ID_LOG_FIELD: trace_id}):
         return await call_next(request)
 
