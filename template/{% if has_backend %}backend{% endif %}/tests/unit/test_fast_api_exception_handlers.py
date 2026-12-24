@@ -4,6 +4,7 @@ import random
 from collections.abc import Callable
 from collections.abc import Mapping
 from dataclasses import dataclass
+from dataclasses import field
 from datetime import UTC
 from datetime import datetime
 from enum import Enum
@@ -119,6 +120,11 @@ class _WithAUuidValue(Enum):
 @dataclass
 class _Dataclass:
     pass
+
+
+@dataclass
+class _DataclassWithAnUnsetField:
+    never_set: int = field(init=False)
 
 
 def _detail_that_contains_itself() -> dict[str, object]:
@@ -1165,6 +1171,21 @@ class TestExceptionHandlers:
         assert response.status_code == expected_status_code
         problem = ProblemDetails.model_validate(response.json())
         assert problem.detail == repr(detail)
+
+    def test_Given_route_raises_http_exception_with_a_detail_whose_repr_fails_too__Then_the_problem_keeps_its_status__and_its_detail_names_the_type(
+        self,
+    ):
+        expected_status_code = random_error_status_code_http_status_names()
+        detail = _DataclassWithAnUnsetField()
+        with pytest.raises(AttributeError, match="never_set"):
+            _ = repr(detail)
+        _make_the_arbitrary_route_raise(self.mocker, HTTPException(status_code=expected_status_code, detail=detail))
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert response.status_code == expected_status_code
+        problem = ProblemDetails.model_validate(response.json())
+        assert _DataclassWithAnUnsetField.__name__ in problem.detail
 
     def test_Given_route_raises_http_exception_with_a_detail_holding_an_exception__Then_the_detail_has_its_message(
         self,

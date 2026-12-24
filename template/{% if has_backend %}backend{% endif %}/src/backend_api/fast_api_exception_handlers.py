@@ -241,7 +241,10 @@ def _detail_as_text(detail: object) -> str:
         # without an encoder of its own, an exception would lose its message and become {}
         return json.dumps(jsonable_encoder(detail, custom_encoder={Exception: str}), ensure_ascii=False)
     except Exception:  # noqa: BLE001 # what the encoder raises depends on the detail, from AssertionError to RecursionError
-        return repr(detail)
+        try:
+            return repr(detail)
+        except Exception:  # noqa: BLE001 # repr runs the detail's own code, which can raise anything too
+            return f"<{type(detail).__name__} that could not be encoded>"
 
 
 @dataclass(frozen=True, kw_only=True)
