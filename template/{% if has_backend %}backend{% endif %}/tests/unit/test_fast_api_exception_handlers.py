@@ -985,6 +985,10 @@ class TestGivenARouteTakingAJsonBody:
         assert issue.code == "json_invalid"
 
 
+class _WithNothingToEncode:
+    __slots__ = ()
+
+
 class TestExceptionHandlers:
     @pytest.fixture(autouse=True)
     def _setup(self, mocker: MockerFixture):
@@ -1122,6 +1126,26 @@ class TestExceptionHandlers:
         assert response.status_code == expected_status_code
         problem = ProblemDetails.model_validate(response.json())
         assert json.loads(problem.detail) == expected_detail
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            pytest.param(b"\xff", id="bytes-that-are-not-utf-8"),
+            pytest.param(_WithNothingToEncode(), id="object-without-a-dict"),
+        ],
+    )
+    def test_Given_route_raises_http_exception_with_a_detail_holding_a_value_fastapi_cannot_encode__Then_the_problem_keeps_its_status__and_its_detail_is_the_repr(
+        self, value: object
+    ):
+        expected_status_code = random_error_status_code_http_status_names()
+        detail = {str(uuid4()): value}
+        _make_the_arbitrary_route_raise(self.mocker, HTTPException(status_code=expected_status_code, detail=detail))
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert response.status_code == expected_status_code
+        problem = ProblemDetails.model_validate(response.json())
+        assert problem.detail == repr(detail)
 
     def test_Given_route_raises_http_exception_with_text_utf_8_cannot_encode_as_its_detail__Then_the_problem_keeps_its_status_and_detail(
         self,
