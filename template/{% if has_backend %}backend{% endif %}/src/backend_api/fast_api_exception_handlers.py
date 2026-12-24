@@ -399,10 +399,11 @@ def _validation_summary(issues: list[ValidationIssue]) -> str:
     return summary
 
 
-# An exception can carry these when its headers come from another response, such as an upstream server's. They describe
-# that response's body, not the problem sent instead of it: a client told that the problem is gzipped can't read it.
-_HEADERS_DESCRIBING_A_BODY = frozenset(
+# An exception can carry these when its headers come from another response, such as an upstream server's. They hold only
+# for that response (a client told that the problem is gzipped can't read it), and uvicorn sends its own Date and Server.
+_HEADERS_THAT_ONLY_HOLD_FOR_ANOTHER_RESPONSE = frozenset(
     {
+        "connection",
         "content-digest",
         "content-disposition",
         "content-encoding",
@@ -411,8 +412,11 @@ _HEADERS_DESCRIBING_A_BODY = frozenset(
         "content-location",
         "content-md5",
         "content-type",
+        "date",
         "digest",
+        "keep-alive",
         "repr-digest",
+        "server",
         "trailer",
         "transfer-encoding",
     }
@@ -493,7 +497,7 @@ class ExceptionHandler:
                 name_in_lower_case = name.lower()
                 if name_in_lower_case.startswith("access-control-"):
                     continue  # only the app's own CORS setup decides which origins can read a response
-                if name_in_lower_case in _HEADERS_DESCRIBING_A_BODY:
+                if name_in_lower_case in _HEADERS_THAT_ONLY_HOLD_FOR_ANOTHER_RESPONSE:
                     continue
                 response.headers.append(name, value)
         if exc.status_code == status.HTTP_405_METHOD_NOT_ALLOWED:

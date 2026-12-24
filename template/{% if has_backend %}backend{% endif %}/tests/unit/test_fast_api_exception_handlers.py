@@ -1121,7 +1121,7 @@ class TestExceptionHandlers:
         problem = ProblemDetails.model_validate(response.json())
         assert json.loads(problem.detail) == expected_detail
 
-    def test_Given_route_mocked_to_raise_an_http_exception_with_headers_describing_another_body_and_a_cors_header__Then_the_response_sends_none_of_those_values__and_sends_the_other_header(
+    def test_Given_route_mocked_to_raise_an_http_exception_with_headers_that_only_hold_for_another_response_and_a_cors_header__Then_the_response_sends_none_of_those_values__and_sends_the_other_header(
         self,
     ):
         other_header_name = f"X-{uuid4()}"
@@ -1129,6 +1129,7 @@ class TestExceptionHandlers:
         value_not_to_send = str(uuid4())
         names_of_headers_not_to_take = [
             "Access-Control-Allow-Origin",
+            "Connection",
             "Content-Digest",
             "Content-Disposition",
             "Content-Encoding",
@@ -1137,8 +1138,11 @@ class TestExceptionHandlers:
             "Content-Location",
             "Content-MD5",
             "Content-Type",
+            "Date",
             "Digest",
+            "Keep-Alive",
             "Repr-Digest",
+            "Server",
             "Trailer",
             "Transfer-Encoding",
         ]
