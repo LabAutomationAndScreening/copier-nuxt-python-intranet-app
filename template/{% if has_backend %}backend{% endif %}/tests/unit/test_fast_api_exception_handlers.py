@@ -1619,7 +1619,7 @@ class TestGivenRouteMockedToRaiseHttpExceptionWhenRequested:
         ],
     )
     def test_Given_an_exception_with_a_header_that_cannot_be_sent__Then_the_problem_keeps_its_status_and_detail__and_only_that_header_is_left_out__and_one_log_line_names_it(
-        self, unsendable_name: str, unsendable_value: str
+        self, unsendable_name: str | bytes, unsendable_value: str | int
     ):
         expected_status_code = _random_client_error_status_code()
         expected_detail = str(uuid4())
@@ -1630,7 +1630,7 @@ class TestGivenRouteMockedToRaiseHttpExceptionWhenRequested:
             HTTPException(
                 status_code=expected_status_code,
                 detail=expected_detail,
-                headers={unsendable_name: unsendable_value, other_header_name: other_header_value},
+                headers={unsendable_name: unsendable_value, other_header_name: other_header_value},  # pyrefly: ignore[bad-assignment] # some cases raise a type HTTPException's annotation rules out, which nothing checks at runtime
             ),
         )
 
@@ -1644,7 +1644,7 @@ class TestGivenRouteMockedToRaiseHttpExceptionWhenRequested:
 
         assert problem.detail == expected_detail
         assert response.headers.get(other_header_name) == other_header_value
-        assert unsendable_name.lower() not in list(response.headers)
+        assert [name for name in response.headers if name.startswith("x")] == [other_header_name.lower()]
         assert len(messages_naming_the_header) == 1
         # the value could be a secret, such as a malformed cookie, so the line ends with the name
         assert messages_naming_the_header[0].endswith(repr(unsendable_name))
