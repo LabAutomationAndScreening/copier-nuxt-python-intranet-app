@@ -1147,6 +1147,23 @@ class TestExceptionHandlers:
         problem = ProblemDetails.model_validate(response.json())
         assert problem.detail == repr(detail)
 
+    def test_Given_route_raises_http_exception_with_a_detail_holding_an_exception__Then_the_detail_has_its_message(
+        self,
+    ):
+        key = str(uuid4())
+        expected_message = str(uuid4())
+        _make_the_arbitrary_route_raise(
+            self.mocker,
+            HTTPException(
+                status_code=random_error_status_code_http_status_names(), detail={key: ValueError(expected_message)}
+            ),
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        problem = ProblemDetails.model_validate(response.json())
+        assert json.loads(problem.detail) == {key: expected_message}
+
     def test_Given_route_raises_http_exception_with_text_utf_8_cannot_encode_as_its_detail__Then_the_problem_keeps_its_status_and_detail(
         self,
     ):

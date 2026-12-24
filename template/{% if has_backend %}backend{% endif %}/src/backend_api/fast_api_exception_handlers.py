@@ -237,7 +237,8 @@ def _detail_as_text(detail: object) -> str:
     if isinstance(detail, str):
         return detail
     try:
-        encoded = jsonable_encoder(detail)
+        # without an encoder of its own, an exception would lose its message and become {}
+        encoded = jsonable_encoder(detail, custom_encoder={Exception: str})
     except ValueError:  # such as bytes that aren't UTF-8: the route's status matters more than how its detail reads
         return repr(detail)
     return json.dumps(encoded, ensure_ascii=False)
