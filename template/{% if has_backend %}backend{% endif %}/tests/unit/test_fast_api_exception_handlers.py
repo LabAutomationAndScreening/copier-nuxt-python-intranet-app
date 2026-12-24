@@ -1135,7 +1135,6 @@ class TestExceptionHandlers:
             "Content-Encoding",
             "Content-Language",
             "Content-Length",
-            "Content-Location",
             "Content-MD5",
             "Content-Type",
             "Date",
@@ -1203,6 +1202,18 @@ class TestExceptionHandlers:
         assert response.headers.get("Content-Length") != length_of_another_body
         assert response.headers.get(header_name) == header_value
         assert "Access-Control-Allow-Origin" in response.headers
+
+    def test_Given_route_mocked_to_raise_a_304_with_a_content_location__Then_the_response_sends_it(self):
+        expected_location = f"/{uuid4()}"
+        _make_the_arbitrary_route_raise(
+            self.mocker,
+            HTTPException(status_code=status.HTTP_304_NOT_MODIFIED, headers={"Content-Location": expected_location}),
+        )
+
+        response = self.client.request(_ARBITRARY_ROUTE_METHOD, _ARBITRARY_ROUTE)
+
+        assert response.status_code == status.HTTP_304_NOT_MODIFIED
+        assert response.headers.get("Content-Location") == expected_location
 
     def test_Given_route_mocked_to_raise_an_http_exception_with_a_status_code_http_status_does_not_name__Then_the_problem_keeps_that_status__and_is_given_the_generic_title(
         self,

@@ -409,7 +409,7 @@ _HEADERS_THAT_ONLY_HOLD_FOR_ANOTHER_RESPONSE = frozenset(
         "content-encoding",
         "content-language",
         "content-length",
-        "content-location",
+        # not content-location, which RFC 9110 has a 304 send
         "content-md5",
         "content-type",
         "date",
