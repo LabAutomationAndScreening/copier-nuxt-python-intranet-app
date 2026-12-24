@@ -196,8 +196,7 @@ def _responses_fastapi_generates(app: FastAPI, *, path: str) -> dict[str, JsonVa
     return responses
 
 
-# Arbitrary in every respect: any path with a single parameter, and any method (the tests use GET, and POST for a
-# route that also takes a body), works.
+# Arbitrary in every respect: any path with a single parameter, and any method, works.
 _ROUTE_WITH_ONE_PATH_PARAMETER = "/things/{thing_id}"
 
 
