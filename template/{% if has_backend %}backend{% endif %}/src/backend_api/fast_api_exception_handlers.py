@@ -254,6 +254,7 @@ class _Occurrence:
 def _occurrence_of(request: Request | WebSocket) -> _Occurrence:
     if isinstance(request, WebSocket):
         # _bind_trace_id only runs for HTTP requests, so a WebSocket has no trace ID yet
+        # TODO: give a WebSocket its trace ID before routing, so the lines its route logs carry it too
         return _Occurrence(trace_id=str(uuid7()), method="WebSocket", path=request.url.path)
     trace_id = getattr(request.state, TRACE_ID_LOG_FIELD)
     assert isinstance(trace_id, str), f"Expected the request's trace ID to be a string, got {type(trace_id)}"
