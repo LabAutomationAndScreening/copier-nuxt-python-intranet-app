@@ -123,7 +123,7 @@ export default defineConfig({
         "100": true,
       },
       include: ["app/**/*.{ts,vue}"],
-      exclude: ["**/generated/**", "**/tests/**"],
+      exclude: ["**/generated/**", "**/frontend/tests/**"],
     },
   },
 });
