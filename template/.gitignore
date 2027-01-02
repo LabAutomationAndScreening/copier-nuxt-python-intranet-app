@@ -121,6 +121,21 @@ frontend/app/generated/open-api/backend/
 backend/tests/e2e/generated/open_api/backend/
 
 
+# .NET
+# only the build output under bin/, because outside .NET a folder named bin often holds scripts that belong in git
+**/[Bb]in/**/Debug/
+**/[Bb]in/**/Release/
+[Oo]bj/
+TestResults/
+*.nupkg
+# Visual Studio's per-user files
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+
 # Infrastructure as Code
 .terraform/
 *.terraform.lock.hcl
